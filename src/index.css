@@ -1,0 +1,319 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap');
+@import "tailwindcss";
+/* [変更箇所] Tailwind v4 で .dark クラスによるテーマ切替を有効化 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Zen Kaku Gothic New", "Noto Sans JP", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Zen Kaku Gothic New", "Noto Sans JP", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Curated Warm Greige Palette */
+  --color-greige-50: #FAF8F5;
+  --color-greige-100: #F6F4F0;
+  --color-greige-150: #F0ECE6;
+  --color-greige-200: #E6E0D8;
+  --color-greige-300: #D5CDC2;
+  --color-greige-400: #B4A99B;
+  --color-greige-500: #8C8276;
+  --color-greige-600: #6B6258;
+  --color-greige-700: #4F4840;
+  --color-greige-800: #3A3530;
+  --color-greige-900: #2B2724;
+
+  /* Muted Organic Semantic Accents */
+  --color-sage-50: #F1F6F3;
+  --color-sage-200: #CDE0D6;
+  --color-sage-700: #3B6E5C;
+  --color-clay-50: #FAF2F1;
+  --color-clay-200: #E8CFCB;
+  --color-clay-700: #A84A44;
+  --color-ochre-50: #F9F5EC;
+  --color-ochre-200: #E5D7BF;
+  --color-ochre-700: #8F6736;
+}
+
+/* [変更箇所] 3テーマ（グレージュ / ライト / ダーク）のセマンティック変数定義 */
+:root,
+[data-theme="greige"] {
+  --app-bg: #F6F4F0;
+  --app-surface: #FFFFFF;
+  --app-surface-subtle: #FAF8F5;
+  --app-surface-muted: #EFECE6;
+  --app-header-bg: rgba(250, 248, 245, 0.88);
+  --app-border: #E6E0D8;
+  --app-border-strong: #D5CDC2;
+  --app-text: #2B2724;
+  --app-text-secondary: #5E574F;
+  --app-text-muted: #8C8276;
+  --app-accent: #3A3530;
+  --app-accent-hover: #2B2724;
+  --app-accent-text: #FAF8F5;
+  --app-sage: #3B6E5C;
+  --app-clay: #A84A44;
+  --app-ochre: #8F6736;
+}
+
+[data-theme="light"] {
+  --app-bg: #F8F8F7;
+  --app-surface: #FFFFFF;
+  --app-surface-subtle: #F4F4F2;
+  --app-surface-muted: #EBEBE8;
+  --app-header-bg: rgba(255, 255, 255, 0.88);
+  --app-border: #E4E4E0;
+  --app-border-strong: #D1D1CB;
+  --app-text: #1F1F1D;
+  --app-text-secondary: #52524E;
+  --app-text-muted: #7C7C76;
+  --app-accent: #27272A;
+  --app-accent-hover: #18181B;
+  --app-accent-text: #FFFFFF;
+  --app-sage: #2E6B56;
+  --app-clay: #B03F3A;
+  --app-ochre: #8F632C;
+}
+
+[data-theme="dark"] {
+  --app-bg: #1E1C1A;
+  --app-surface: #292623;
+  --app-surface-subtle: #24211E;
+  --app-surface-muted: #34302C;
+  --app-header-bg: rgba(36, 33, 30, 0.88);
+  --app-border: #3E3934;
+  --app-border-strong: #524B44;
+  --app-text: #F2EEE9;
+  --app-text-secondary: #CFC7BD;
+  --app-text-muted: #9E958A;
+  --app-accent: #E6DFD5;
+  --app-accent-hover: #F5F1EB;
+  --app-accent-text: #1E1C1A;
+  --app-sage: #6DB39A;
+  --app-clay: #DF7D77;
+  --app-ochre: #D9AD73;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--app-bg);
+    color: var(--app-text);
+    /* [変更箇所] 横スクロール防止 & モバイルでのタップハイライト整理 */
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--app-bg);
+    color: var(--app-text);
+    font-size: 16px;
+    line-height: 1.6;
+    font-feature-settings: "palt" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    min-height: 100dvh;
+  }
+
+  /* [変更箇所] iOS自動ズーム防止のためフォーム入力欄の最小フォントサイズを16pxに統一 */
+  input[type="text"],
+  input[type="email"],
+  input[type="number"],
+  input[type="date"],
+  input[type="search"],
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  @media (min-width: 768px) {
+    input[type="text"].desktop-compact,
+    input[type="number"].desktop-compact,
+    input[type="date"].desktop-compact,
+    select.desktop-compact {
+      font-size: 0.875rem;
+    }
+  }
+}
+
+/* [変更箇所] テーマ連動ユーティリティクラス */
+.app-canvas {
+  background-color: var(--app-bg);
+  color: var(--app-text);
+}
+.app-surface {
+  background-color: var(--app-surface);
+  border-color: var(--app-border);
+  color: var(--app-text);
+}
+.app-surface-subtle {
+  background-color: var(--app-surface-subtle);
+  border-color: var(--app-border);
+  color: var(--app-text);
+}
+.app-header-glass {
+  background-color: var(--app-header-bg);
+  border-color: var(--app-border);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+/* [変更箇所] ボタン押下時の scale(0.97) タクタイルフィードバック */
+.tap-scale {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.tap-scale:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* [変更箇所] iOSセーフエリア用ユーティリティ */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars cleanly */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Refined Greige Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--app-border-strong);
+  border-radius: 9999px;
+}
+
+/* [変更箇所] レンジスライダーのカスタムスタイル（タッチしやすい44px領域対応） */
+input[type="range"].soloa-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--app-border);
+  outline: none;
+}
+input[type="range"].soloa-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--app-accent);
+  border: 2px solid var(--app-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+input[type="range"].soloa-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--app-accent);
+  border: 2px solid var(--app-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+/* [変更箇所] prefers-reduced-motion を尊重し、動きを最小化 */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .tap-scale:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Print Styles for PDF / Paper Printing (Preserved for crisp non-blank PDF output) */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-ledger-report,
+  #printable-ledger-report * {
+    visibility: visible;
+  }
+
+  #printable-ledger-report {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    display: block !important;
+    background-color: white !important;
+    color: black !important;
+    margin: 0 !important;
+    padding: 12px !important;
+  }
+
+  html, body {
+    background-color: white !important;
+    color: black !important;
+    font-size: 10pt !important;
+    line-height: 1.4 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .print-page-break {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 9pt !important;
+    page-break-inside: auto;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  th, td {
+    border: 1px solid #444 !important;
+    padding: 5px 7px !important;
+  }
+
+  th {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* Screen Mode: Hide printable container */
+@media screen {
+  #printable-ledger-report {
+    display: none;
+  }
+}

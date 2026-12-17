@@ -1,0 +1,473 @@
+import express from "express";
+import path from "path";
+import { createServer as createViteServer } from "vite";
+import { GoogleGenAI, Type } from "@google/genai";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const app = express();
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+// Initialize Gemini SDK lazily within route to prevent start-up crashes if API key is not ready.
+let aiClient: GoogleGenAI | null = null;
+
+function getAiClient(): GoogleGenAI {
+  if (!aiClient) {
+    const key = process.env.GEMINI_API_KEY;
+    if (!key || key === "MY_GEMINI_API_KEY") {
+      throw new Error("GEMINI_API_KEY is not configured or is the default template placeholder. Please set it in Settings > Secrets.");
+    }
+    aiClient = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        }
+      }
+    });
+  }
+  return aiClient;
+}
+
+// Accounts lists for reference
+const VALID_ACCOUNTS = [
+  "現金", "普通預金", "売掛金", "立替金", "前払金",
+  "買掛金", "未払金", "借入金",
+  "元入金", "事業主借", "事業主貸",
+  "売上", "雑収入",
+  "仕入", "外注費", "給料賃金", "旅費交通費", "通信費", "広告宣伝費", "接待交際費", "荷造運賃", 
+  "修繕費", "水道光熱費", "新聞図書費", "事務用品費", "消耗品費", "福利厚生費", "地代家賃", 
+  "支払手数料", "租税公課", "損害保険料", "雑費"
+];
+
+// Fallback smart rule engine for text prompt
+function fallbackSuggestJournal(prompt: string, todayStr: string) {
+  let debitAccount = "消耗品費";
+  let creditAccount = "現金";
+  let amount = 0;
+  let description = prompt.slice(0, 40).trim();
+  let explanation = "キーワード解析による自動仕訳提案です。必要に応じて科目をご確認ください。";
+
+  // 日付の抽出 (YYYY-MM-DD, YYYY/MM/DD, YYYY年MM月DD日)
+  let extractedDate = todayStr;
+  const dateMatch = prompt.match(/(20\d{2})[-/年](\d{1,2})[-/月](\d{1,2})/);
+  if (dateMatch) {
+    const y = dateMatch[1];
+    const m = dateMatch[2].padStart(2, '0');
+    const d = dateMatch[3].padStart(2, '0');
+    extractedDate = `${y}-${m}-${d}`;
+  }
+
+  // 金額抽出のためにテキストから日付表記を取り除く（「2026年」「6月」「18日」等が金額に誤認識されるのを防ぐ）
+  let textForAmount = prompt.replace(/(20\d{2})[-/年](\d{1,2})[-/月](\d{1,2})日?/, '');
+  textForAmount = textForAmount.replace(/令和\d+年\d+月\d+日?/, '');
+  textForAmount = textForAmount.replace(/\d{1,2}月\d{1,2}日/, '');
+
+  // 明示的な「円」が付いている数字を最優先検索
+  const yenMatch = textForAmount.match(/(?:[¥￥]\s*)?(\d{1,3}(?:,\d{3})+|\d+)\s*円/);
+  if (yenMatch) {
+    amount = parseInt(yenMatch[1].replace(/,/g, ''), 10);
+  } else {
+    // 円が付いていない場合、¥付きを検索
+    const symbolMatch = textForAmount.match(/[¥￥]\s*(\d{1,3}(?:,\d{3})+|\d+)/);
+    if (symbolMatch) {
+      amount = parseInt(symbolMatch[1].replace(/,/g, ''), 10);
+    } else {
+      // 独立した数値を探す（西暦2024~2027等を除く）
+      const numMatches = textForAmount.match(/\b\d{1,3}(?:,\d{3})+\b|\b\d+\b/g);
+      if (numMatches) {
+        for (const numStr of numMatches) {
+          const val = parseInt(numStr.replace(/,/g, ''), 10);
+          if (val > 0 && val !== 2024 && val !== 2025 && val !== 2026 && val !== 2027) {
+            amount = val;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 科目・勘定推測
+  const p = prompt.toLowerCase();
+  if (p.includes("売上") || p.includes("報酬") || p.includes("入金") || p.includes("振込") || p.includes("受取") || p.includes("請求")) {
+    debitAccount = "普通預金";
+    creditAccount = "売上";
+    explanation = "売上・収入取引として分類しました。確定申告の総収入金額に加算されます。";
+  } else if (p.includes("タクシー") || p.includes("電車") || p.includes("バス") || p.includes("suica") || p.includes("切符") || p.includes("交通") || p.includes("運賃") || p.includes("新幹線")) {
+    debitAccount = "旅費交通費";
+    creditAccount = "現金";
+    explanation = "事業用の移動・交通費として記帳しました。領収書または乗車履歴を保管してください。";
+  } else if (p.includes("カフェ") || p.includes("スタバ") || p.includes("喫茶") || p.includes("接待") || p.includes("お茶") || p.includes("会食") || p.includes("懇親会")) {
+    debitAccount = "接待交際費";
+    creditAccount = "現金";
+    explanation = "取引先との打合せ・接待費として記帳しました。同席者や目的をメモしておくと安心です。";
+  } else if (p.includes("家賃") || p.includes("オフィス") || p.includes("事務所") || p.includes("賃料")) {
+    debitAccount = "地代家賃";
+    creditAccount = "普通預金";
+    explanation = "地代家賃として記帳しました。自宅兼オフィスの場合は決算時に家事按分を適用できます。";
+  } else if (p.includes("電気") || p.includes("水道") || p.includes("ガス") || p.includes("光熱")) {
+    debitAccount = "水道光熱費";
+    creditAccount = "普通預金";
+    explanation = "水道光熱費として記帳しました。事業使用割合に応じて家事按分が可能です。";
+  } else if (p.includes("スマホ") || p.includes("携帯") || p.includes("ネット") || p.includes("wi-fi") || p.includes("通信") || p.includes("プロバイダ") || p.includes("サーバー")) {
+    debitAccount = "通信費";
+    creditAccount = "普通預金";
+    explanation = "通信費として記帳しました。仕事で使用する割合分を経費計上できます。";
+  } else if (p.includes("ペン") || p.includes("ノート") || p.includes("文房具") || p.includes("コピー紙") || p.includes("事務用品") || p.includes("文具")) {
+    debitAccount = "事務用品費";
+    creditAccount = "現金";
+    explanation = "事務用品・文房具購入費用として記帳しました。";
+  } else if (p.includes("生活費") || p.includes("プライベート") || p.includes("自分") || p.includes("財布")) {
+    debitAccount = "事業主貸";
+    creditAccount = "普通預金";
+    explanation = "事業用口座から個人の生活費へ引き出した取引（事業主貸）として記帳しました。";
+  }
+
+  return {
+    date: extractedDate,
+    debitAccount,
+    creditAccount,
+    amount: amount > 0 ? amount : 5000,
+    description: description || "取引仕訳",
+    explanation
+  };
+}
+
+// Fallback file journal parser
+function fallbackParseFileJournal(fileName: string, textData: string | undefined, todayStr: string) {
+  const entries: any[] = [];
+
+  if (textData) {
+    const lines = textData.split('\n').filter(l => l.trim().length > 0);
+    lines.forEach((line, idx) => {
+      if (idx === 0 && (line.includes("日付") || line.includes("金額") || line.includes("Date") || line.includes("Amount"))) return;
+
+      const tokens = line.split(/[,;\t]/).map(t => t.trim().replace(/[¥￥"']/g, ''));
+      let lineAmount = 0;
+      let lineDate = todayStr;
+      let lineDesc = "";
+
+      tokens.forEach(token => {
+        if (token.match(/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/)) {
+          lineDate = token.replace(/\//g, '-');
+        } else {
+          const num = parseInt(token.replace(/,/g, ''), 10);
+          if (!isNaN(num) && num > 0 && num < 100000000 && num !== 2024 && num !== 2025 && num !== 2026 && num !== 2027) {
+            if (num > lineAmount) {
+              lineAmount = num;
+            }
+          } else if (token.length > 1 && isNaN(Number(token))) {
+            if (!lineDesc) lineDesc = token;
+          }
+        }
+      });
+
+      if (lineAmount > 0) {
+        entries.push({
+          date: lineDate,
+          debitAccount: (line.includes("売上") || line.includes("入金") || line.includes("報酬")) ? "普通預金" : "消耗品費",
+          creditAccount: (line.includes("売上") || line.includes("入金") || line.includes("報酬")) ? "売上" : "現金",
+          amount: lineAmount,
+          description: lineDesc || line.slice(0, 30).trim() || `Excel取引 ${idx + 1}`,
+          explanation: "ファイル内容から抽出した仕訳です。"
+        });
+      }
+    });
+  }
+
+  // Fallback if no entries found from lines
+  if (entries.length === 0) {
+    const numbersInName = (fileName + ' ' + (textData || '')).match(/\d+/g);
+    let extractedAmount = 0;
+    if (numbersInName) {
+      const candidates = numbersInName.map(n => parseInt(n, 10)).filter(n => n >= 50 && n <= 5000000 && n !== 2024 && n !== 2025 && n !== 2026 && n !== 2027);
+      if (candidates.length > 0) {
+        extractedAmount = candidates[0];
+      }
+    }
+    
+    entries.push({
+      date: todayStr,
+      debitAccount: "消耗品費",
+      creditAccount: "事業主借",
+      amount: extractedAmount,
+      description: `${fileName.replace(/\.[^/.]+$/, "")} 読み込み取引`,
+      explanation: "書類から抽出された仕訳候補です。必要に応じて科目や金額・日付をご確認ください。"
+    });
+  }
+
+  return entries;
+}
+
+// Helper to call Gemini with resilient model fallback
+async function callGeminiWithFallback(ai: GoogleGenAI, contents: any, systemInstruction: string, responseSchema: any) {
+  const modelsToTry = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+  let lastError: any = null;
+
+  for (const model of modelsToTry) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema,
+        }
+      });
+      if (response.text) {
+        return response.text;
+      }
+    } catch (err: any) {
+      console.warn(`Model ${model} failed, attempting fallback... Error:`, err.message);
+      lastError = err;
+    }
+  }
+  throw lastError || new Error("Gemini APIでの生成に失敗しました。");
+}
+
+// Endpoint for AI bookkeeping suggestion
+app.post("/api/suggest-journal", async (req, res) => {
+  const { prompt, currentDate } = req.body;
+  if (!prompt) {
+    return res.status(400).json({ error: "テキストを入力してください" });
+  }
+
+  const todayStr = currentDate || new Date().toISOString().split('T')[0];
+
+  try {
+    const ai = getAiClient();
+    const systemInstruction = `
+あなたはお金の知識が豊富な個人事業主向けのプロ税理士・会計アシスタントです。
+ユーザーから提供された日常言語の記述（取引内容・メモ）から、最も適した「複式簿記の仕訳」を正確に1件作成しJSONで返却してください。
+
+【厳格な抽出・仕訳作成ルール】
+1. 金額(amount)の抽出:
+   - 日付（例: 2026年、6月18日、2026/06/18）に含まれる数字（2026, 6, 18など）を金額として抽出しないでください！
+   - 取引における【実際の決済金額・取引金額】（例: 350円、12,000円、450,000円など）を正確な数値として抜き出してください。
+2. 日付(date)の抽出:
+   - テキスト内に記載されている日付（例: 2026/06/18 -> 2026-06-18）を抽出してください。日付が記載されていない場合のみ本日の日付「${todayStr}」にしてください。
+3. 勘定科目の選定:
+   - 借方(debitAccount)と貸方(creditAccount)は、必ず以下のリストから最も適切なものを厳密に選んでください:
+   勘定科目リスト: [${VALID_ACCOUNTS.join(", ")}]
+4. 摘要(description):
+   - 取引先、具体品名、用途が明確にわかる簡潔で自然な日本語（例: セブンイレブン ノート・文房具購入代金）にしてください。
+5. 解説(explanation):
+   - 勘定科目の選定理由や節税・経費処理のアドバイスを1〜2文で丁寧に記載してください。
+`;
+
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        date: { type: Type.STRING },
+        debitAccount: { type: Type.STRING },
+        creditAccount: { type: Type.STRING },
+        amount: { type: Type.NUMBER },
+        description: { type: Type.STRING },
+        explanation: { type: Type.STRING }
+      },
+      required: ["date", "debitAccount", "creditAccount", "amount", "description", "explanation"]
+    };
+
+    const textOutput = await callGeminiWithFallback(ai, `取引テキスト: "${prompt}"`, systemInstruction, schema);
+    const journal = JSON.parse(textOutput.trim());
+    if (!VALID_ACCOUNTS.includes(journal.debitAccount)) journal.debitAccount = "雑費";
+    if (!VALID_ACCOUNTS.includes(journal.creditAccount)) journal.creditAccount = "事業主借";
+
+    return res.json({ success: true, journal });
+
+  } catch (error: any) {
+    console.warn("AI suggest Gemini call failed, using rule fallback:", error.message);
+    const journal = fallbackSuggestJournal(prompt, todayStr);
+    return res.json({ success: true, journal, fallback: true });
+  }
+});
+
+// Endpoint for PDF / Image / Excel Document Journal Extraction
+app.post("/api/parse-file-journal", async (req, res) => {
+  const { fileData, fileName, mimeType, textData, currentDate } = req.body;
+  if (!fileData && !textData) {
+    return res.status(400).json({ error: "ファイルデータまたは解析用テキストが見つかりません。" });
+  }
+
+  const todayStr = currentDate || new Date().toISOString().split('T')[0];
+
+  try {
+    const ai = getAiClient();
+    const systemInstruction = `
+あなたはお金の知識が豊富な個人事業主・フリーランス向けの確定申告専門AI税理士です。
+アップロードされた画像・PDF書類・またはExcelデータ「${fileName || '添付書類'}」の「1ページ目・全体」を隅々まで高精度に読み取り、そこに書かれている取引金額、合計請求額、領収金額、消費税額（10% / 8%）、日付、発行先/店名を正確に抽出して、複式簿記の仕訳リスト(entries)を作成してください。
+
+【数値・金額・消費税の読み取り厳格ルール】
+1. 領収書・レシート・請求書・Excel明細から、【実際の合計金額（税込支払額または合計金額）】を絶対に読み落とさずに抽出してください。
+   - 「10%」「8%」「2026年」「6月」などのパーセント数値や年号・日付数値を取引金額として誤検知しないでください。
+2. 書類に「消費税額」「内消費税」などの記載がある場合、摘要(description)の末尾に「（内消費税◯◯円）」と付記するか、可能であれば記載金額を正確に抽出してください。
+3. レシート1枚・請求書1通につき合計金額ベースの仕訳を1件作成してください（個別内訳品目と合計金額を二重カウントしないでください）。
+4. 日付は書類に印字された日付（例: 2026年3月15日, R8.3.15 -> 2026-03-15）を正しく読み取ってください。不明な場合は「${todayStr}」にしてください。
+5. 勘定科目は必ずリスト内から一言一句一致するものを選んでください:
+[${VALID_ACCOUNTS.join(", ")}]
+6. 摘要(description)には店名・取引先（例: セブンイレブン、Amazon、タクシー、飲食店等）および購入品目を分かりやすく明記してください。
+`;
+
+    const contents: any[] = [];
+    if (fileData && mimeType) {
+      contents.push({
+        inlineData: {
+          mimeType: mimeType,
+          data: fileData
+        }
+      });
+      contents.push(`ファイル名: ${fileName || 'document.pdf'}\nこの書類（画像またはPDF）の1ページ目・全体を隅々まで詳細に解析し、記載されている【実際の合計金額】・【正確な日付】・【発行元/取引先】・【内容】を正確に読み取って仕訳リストを出力してください。`);
+    } else if (textData) {
+      contents.push(`ファイル名: ${fileName || 'data.xlsx'}\n以下はExcel/CSVデータ内容です:\n\n${textData}\n\n記載された明細から実際の金額・取引内容を読み取り、仕訳リストを出力してください。`);
+    }
+
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        entries: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              date: { type: Type.STRING },
+              debitAccount: { type: Type.STRING },
+              creditAccount: { type: Type.STRING },
+              amount: { type: Type.NUMBER },
+              description: { type: Type.STRING },
+              explanation: { type: Type.STRING }
+            },
+            required: ["date", "debitAccount", "creditAccount", "amount", "description", "explanation"]
+          }
+        }
+      },
+      required: ["entries"]
+    };
+
+    const textOutput = await callGeminiWithFallback(ai, contents, systemInstruction, schema);
+    const parsed = JSON.parse(textOutput.trim());
+    const rawEntries = parsed.entries || [];
+
+    const sanitizedEntries = rawEntries.map((item: any) => ({
+      date: item.date || todayStr,
+      debitAccount: VALID_ACCOUNTS.includes(item.debitAccount) ? item.debitAccount : "雑費",
+      creditAccount: VALID_ACCOUNTS.includes(item.creditAccount) ? item.creditAccount : "事業主借",
+      amount: typeof item.amount === 'number' && item.amount >= 0 ? item.amount : 0,
+      description: item.description || "書類読み取り取引",
+      explanation: item.explanation || "ファイルから自動抽出された仕訳項目です。"
+    }));
+
+    return res.json({ success: true, entries: sanitizedEntries });
+
+  } catch (error: any) {
+    console.warn("File parse Gemini call failed, using rule fallback:", error.message);
+    const fallbackEntries = fallbackParseFileJournal(fileName || 'document', textData, todayStr);
+    return res.json({ success: true, entries: fallbackEntries, fallback: true });
+  }
+});
+
+// [変更箇所] お問い合わせ送信用の自前API（バリデーション・ハニーポット・レート制限付き）
+const contactRateLimitMap = new Map<string, number[]>();
+const ALLOWED_CONTACT_CATEGORIES = new Set(["bug", "request", "other"]);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+app.post("/api/contact", (req, res) => {
+  const { name, email, category, message, website } = req.body || {};
+
+  // スパム対策: ハニーポットフィールドが入力されていた場合はボット判定として静かに受付扱いにして破棄
+  if (typeof website === "string" && website.trim().length > 0) {
+    return res.status(200).json({
+      success: true,
+      referenceId: `INQ-${Date.now().toString(36).toUpperCase()}`,
+    });
+  }
+
+  // シンプルなレート制限（同一IPから10分間に最大5件）
+  const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const recentTimestamps = (contactRateLimitMap.get(clientIp) || []).filter((t) => now - t < windowMs);
+  if (recentTimestamps.length >= 5) {
+    return res.status(429).json({
+      success: false,
+      error: "短時間に送信が集中しています。しばらく時間をおいて再度お試しください。",
+    });
+  }
+
+  const trimmedName = typeof name === "string" ? name.trim().slice(0, 100) : "";
+  const trimmedEmail = typeof email === "string" ? email.trim() : "";
+  const trimmedCategory = typeof category === "string" ? category.trim() : "";
+  const trimmedMessage = typeof message === "string" ? message.trim() : "";
+
+  if (!trimmedEmail || trimmedEmail.length > 254 || !EMAIL_PATTERN.test(trimmedEmail)) {
+    return res.status(400).json({
+      success: false,
+      error: "有効なメールアドレスを入力してください。",
+    });
+  }
+
+  if (!ALLOWED_CONTACT_CATEGORIES.has(trimmedCategory)) {
+    return res.status(400).json({
+      success: false,
+      error: "お問い合わせの種類を選択してください。",
+    });
+  }
+
+  if (!trimmedMessage || trimmedMessage.length < 5) {
+    return res.status(400).json({
+      success: false,
+      error: "お問い合わせ内容を5文字以上で入力してください。",
+    });
+  }
+
+  if (trimmedMessage.length > 3000) {
+    return res.status(400).json({
+      success: false,
+      error: "お問い合わせ内容は3,000文字以内で入力してください。",
+    });
+  }
+
+  recentTimestamps.push(now);
+  contactRateLimitMap.set(clientIp, recentTimestamps);
+
+  const referenceId = `INQ-${Date.now().toString(36).toUpperCase()}`;
+  console.info("[Contact Submission Received]", {
+    referenceId,
+    category: trimmedCategory,
+    hasName: Boolean(trimmedName),
+    messageLength: trimmedMessage.length,
+    receivedAt: new Date().toISOString(),
+  });
+
+  return res.status(200).json({
+    success: true,
+    referenceId,
+  });
+});
+
+async function start() {
+  // Vite integration in Express
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    // Serve production static assets
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("*", (req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  const PORT = 3000;
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running at http://localhost:${PORT}`);
+  });
+}
+
+start();
