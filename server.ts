@@ -33,12 +33,12 @@ function getAiClient(): GoogleGenAI {
 
 // Accounts lists for reference
 const VALID_ACCOUNTS = [
-  "現金", "普通預金", "売掛金", "立替金", "前払金",
-  "買掛金", "未払金", "借入金",
+  "現金", "普通預金", "売掛金", "立替金", "前払金", "仮払消費税", "商品", "工具器具備品",
+  "買掛金", "未払金", "借入金", "預り金", "仮受消費税",
   "元入金", "事業主借", "事業主貸",
   "売上", "雑収入",
-  "仕入", "外注費", "給料賃金", "旅費交通費", "通信費", "広告宣伝費", "接待交際費", "荷造運賃", 
-  "修繕費", "水道光熱費", "新聞図書費", "事務用品費", "消耗品費", "福利厚生費", "地代家賃", 
+  "仕入", "外注費", "給料賃金", "専従者給与", "旅費交通費", "通信費", "広告宣伝費", "接待交際費", "会議費", "荷造運賃",
+  "修繕費", "水道光熱費", "新聞図書費", "事務用品費", "消耗品費", "減価償却費", "福利厚生費", "地代家賃",
   "支払手数料", "租税公課", "損害保険料", "雑費"
 ];
 
@@ -151,7 +151,8 @@ function fallbackParseFileJournal(fileName: string, textData: string | undefined
 
       tokens.forEach(token => {
         if (token.match(/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/)) {
-          lineDate = token.replace(/\//g, '-');
+          const [y, m, d] = token.split(/[-/.]/);
+          lineDate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
         } else {
           const num = parseInt(token.replace(/,/g, ''), 10);
           if (!isNaN(num) && num > 0 && num < 100000000 && num !== 2024 && num !== 2025 && num !== 2026 && num !== 2027) {

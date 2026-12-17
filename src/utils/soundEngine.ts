@@ -33,7 +33,11 @@ export function loadUserSettings(): UserSettings {
       vibrationEnabled:
         typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : DEFAULT_USER_SETTINGS.vibrationEnabled,
       theme:
-        parsed.theme === 'greige' || parsed.theme === 'light' || parsed.theme === 'dark'
+        parsed.theme === 'greige' ||
+        parsed.theme === 'cool-gray' ||
+        parsed.theme === 'light' ||
+        parsed.theme === 'muted-green' ||
+        parsed.theme === 'dark'
           ? parsed.theme
           : DEFAULT_USER_SETTINGS.theme,
     };

@@ -1,95 +1,203 @@
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap');
 @import "tailwindcss";
-/* [変更箇所] Tailwind v4 で .dark クラスによるテーマ切替を有効化 */
+/* Tailwind v4 で .dark クラスによるテーマ切替を有効化 */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", "Zen Kaku Gothic New", "Noto Sans JP", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Plus Jakarta Sans", "Zen Kaku Gothic New", "Noto Sans JP", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-
-  /* Curated Warm Greige Palette */
-  --color-greige-50: #FAF8F5;
-  --color-greige-100: #F6F4F0;
-  --color-greige-150: #F0ECE6;
-  --color-greige-200: #E6E0D8;
-  --color-greige-300: #D5CDC2;
-  --color-greige-400: #B4A99B;
-  --color-greige-500: #8C8276;
-  --color-greige-600: #6B6258;
-  --color-greige-700: #4F4840;
-  --color-greige-800: #3A3530;
-  --color-greige-900: #2B2724;
-
-  /* Muted Organic Semantic Accents */
-  --color-sage-50: #F1F6F3;
-  --color-sage-200: #CDE0D6;
-  --color-sage-700: #3B6E5C;
-  --color-clay-50: #FAF2F1;
-  --color-clay-200: #E8CFCB;
-  --color-clay-700: #A84A44;
-  --color-ochre-50: #F9F5EC;
-  --color-ochre-200: #E5D7BF;
-  --color-ochre-700: #8F6736;
 }
 
-/* [変更箇所] 3テーマ（グレージュ / ライト / ダーク）のセマンティック変数定義 */
+/* =========================================================
+   5色テーマ定義（グレージュ / クールグレー / シンプルホワイト / くすみグリーン / ダークモード）
+   ========================================================= */
+
+/* 1. グレージュ（デフォルト） */
 :root,
 [data-theme="greige"] {
-  --app-bg: #F6F4F0;
+  --app-bg: #F5F2EC;
   --app-surface: #FFFFFF;
-  --app-surface-subtle: #FAF8F5;
-  --app-surface-muted: #EFECE6;
-  --app-header-bg: rgba(250, 248, 245, 0.88);
-  --app-border: #E6E0D8;
-  --app-border-strong: #D5CDC2;
-  --app-text: #2B2724;
-  --app-text-secondary: #5E574F;
-  --app-text-muted: #8C8276;
-  --app-accent: #3A3530;
-  --app-accent-hover: #2B2724;
-  --app-accent-text: #FAF8F5;
-  --app-sage: #3B6E5C;
-  --app-clay: #A84A44;
-  --app-ochre: #8F6736;
+  --app-surface-subtle: #FAF8F4;
+  --app-surface-muted: #ECE7DF;
+  --app-header-bg: rgba(250, 248, 244, 0.9);
+  --app-border: #E5DED4;
+  --app-border-strong: #CFC6BA;
+  --app-text: #1F1C19;
+  --app-text-secondary: #544D46;
+  --app-text-muted: #7C7369;
+  --app-accent: #342F2A;
+  --app-accent-hover: #1F1C19;
+  --app-accent-text: #FAF8F4;
+  --app-footer-bg: #26221F;
+  --app-footer-surface: #332E2A;
+  --app-footer-border: #433D37;
+  --app-footer-text: #F5F2EC;
+  --app-footer-muted: #B6ADA2;
+  --app-shadow: 0 1px 2px rgba(31, 28, 25, 0.04), 0 6px 20px rgba(31, 28, 25, 0.04);
+  --app-shadow-elevated: 0 12px 32px rgba(31, 28, 25, 0.14);
+
+  /* Semantic Account & Status Tokens */
+  --app-sage: #256852;
+  --app-sage-bg: #EDF6F2;
+  --app-sage-border: #C4DFD3;
+  --app-clay: #B53E38;
+  --app-clay-bg: #FDF1F0;
+  --app-clay-border: #ECC8C5;
+  --app-ochre: #8C6127;
+  --app-ochre-bg: #FBF6EC;
+  --app-ochre-border: #E8D5B5;
+  --app-slate: #3F5B78;
+  --app-slate-bg: #EFF4F9;
+  --app-slate-border: #C9D8E6;
 }
 
+/* 2. クールグレー */
+[data-theme="cool-gray"] {
+  --app-bg: #EEF2F6;
+  --app-surface: #FFFFFF;
+  --app-surface-subtle: #F7F9FB;
+  --app-surface-muted: #E3E8EF;
+  --app-header-bg: rgba(247, 249, 251, 0.9);
+  --app-border: #DCE2EA;
+  --app-border-strong: #C2CBD6;
+  --app-text: #141B24;
+  --app-text-secondary: #465466;
+  --app-text-muted: #6A788A;
+  --app-accent: #223042;
+  --app-accent-hover: #141B24;
+  --app-accent-text: #F8FAFC;
+  --app-footer-bg: #182230;
+  --app-footer-surface: #233042;
+  --app-footer-border: #334359;
+  --app-footer-text: #F1F5F9;
+  --app-footer-muted: #94A3B8;
+  --app-shadow: 0 1px 2px rgba(20, 27, 36, 0.04), 0 6px 20px rgba(20, 27, 36, 0.05);
+  --app-shadow-elevated: 0 12px 32px rgba(20, 27, 36, 0.16);
+
+  --app-sage: #1E6B56;
+  --app-sage-bg: #ECF7F3;
+  --app-sage-border: #BEE0D5;
+  --app-clay: #B83B3B;
+  --app-clay-bg: #FDF1F1;
+  --app-clay-border: #ECC5C5;
+  --app-ochre: #946224;
+  --app-ochre-bg: #FCF6EC;
+  --app-ochre-border: #E8D4B4;
+  --app-slate: #2D5A87;
+  --app-slate-bg: #EDF4FB;
+  --app-slate-border: #C1D7ED;
+}
+
+/* 3. シンプルホワイト */
 [data-theme="light"] {
-  --app-bg: #F8F8F7;
+  --app-bg: #F8F9FA;
   --app-surface: #FFFFFF;
-  --app-surface-subtle: #F4F4F2;
-  --app-surface-muted: #EBEBE8;
-  --app-header-bg: rgba(255, 255, 255, 0.88);
-  --app-border: #E4E4E0;
-  --app-border-strong: #D1D1CB;
-  --app-text: #1F1F1D;
-  --app-text-secondary: #52524E;
-  --app-text-muted: #7C7C76;
-  --app-accent: #27272A;
-  --app-accent-hover: #18181B;
+  --app-surface-subtle: #F4F5F7;
+  --app-surface-muted: #EAECEF;
+  --app-header-bg: rgba(255, 255, 255, 0.92);
+  --app-border: #E5E7EB;
+  --app-border-strong: #CBD0D8;
+  --app-text: #111827;
+  --app-text-secondary: #4B5563;
+  --app-text-muted: #6B7280;
+  --app-accent: #18181B;
+  --app-accent-hover: #09090B;
   --app-accent-text: #FFFFFF;
-  --app-sage: #2E6B56;
-  --app-clay: #B03F3A;
-  --app-ochre: #8F632C;
+  --app-footer-bg: #18181B;
+  --app-footer-surface: #27272A;
+  --app-footer-border: #3F3F46;
+  --app-footer-text: #FAFAFA;
+  --app-footer-muted: #A1A1AA;
+  --app-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.04);
+  --app-shadow-elevated: 0 12px 32px rgba(17, 24, 39, 0.14);
+
+  --app-sage: #157347;
+  --app-sage-bg: #EDF7F1;
+  --app-sage-border: #BFE2CE;
+  --app-clay: #BF3630;
+  --app-clay-bg: #FEF2F2;
+  --app-clay-border: #F2C6C4;
+  --app-ochre: #966316;
+  --app-ochre-bg: #FEF9EC;
+  --app-ochre-border: #EDD8A8;
+  --app-slate: #275684;
+  --app-slate-bg: #EFF5FB;
+  --app-slate-border: #C4D9EE;
 }
 
+/* 4. くすみグリーン */
+[data-theme="muted-green"] {
+  --app-bg: #ECF1ED;
+  --app-surface: #FFFFFF;
+  --app-surface-subtle: #F5F8F5;
+  --app-surface-muted: #DFE8E2;
+  --app-header-bg: rgba(245, 248, 245, 0.9);
+  --app-border: #D4DFD7;
+  --app-border-strong: #B8C9BD;
+  --app-text: #1A2821;
+  --app-text-secondary: #445A4F;
+  --app-text-muted: #647A6E;
+  --app-accent: #2B4F40;
+  --app-accent-hover: #1E3A2F;
+  --app-accent-text: #F5F8F5;
+  --app-footer-bg: #1D3028;
+  --app-footer-surface: #273F35;
+  --app-footer-border: #375548;
+  --app-footer-text: #EFF5F1;
+  --app-footer-muted: #A4B9AE;
+  --app-shadow: 0 1px 2px rgba(26, 40, 33, 0.04), 0 6px 20px rgba(26, 40, 33, 0.05);
+  --app-shadow-elevated: 0 12px 32px rgba(26, 40, 33, 0.16);
+
+  --app-sage: #1E6B50;
+  --app-sage-bg: #E9F5F0;
+  --app-sage-border: #B9DFCF;
+  --app-clay: #B0433D;
+  --app-clay-bg: #FCF1F0;
+  --app-clay-border: #EAC7C5;
+  --app-ochre: #8C672D;
+  --app-ochre-bg: #FBF6EC;
+  --app-ochre-border: #E6D6B7;
+  --app-slate: #375E6E;
+  --app-slate-bg: #EDF4F7;
+  --app-slate-border: #C2D7E0;
+}
+
+/* 5. ダークモード */
 [data-theme="dark"] {
-  --app-bg: #1E1C1A;
-  --app-surface: #292623;
-  --app-surface-subtle: #24211E;
-  --app-surface-muted: #34302C;
-  --app-header-bg: rgba(36, 33, 30, 0.88);
-  --app-border: #3E3934;
-  --app-border-strong: #524B44;
-  --app-text: #F2EEE9;
-  --app-text-secondary: #CFC7BD;
-  --app-text-muted: #9E958A;
-  --app-accent: #E6DFD5;
-  --app-accent-hover: #F5F1EB;
-  --app-accent-text: #1E1C1A;
-  --app-sage: #6DB39A;
-  --app-clay: #DF7D77;
-  --app-ochre: #D9AD73;
+  --app-bg: #151413;
+  --app-surface: #201E1C;
+  --app-surface-subtle: #1A1816;
+  --app-surface-muted: #2B2825;
+  --app-header-bg: rgba(26, 24, 22, 0.9);
+  --app-border: #34302C;
+  --app-border-strong: #4A443E;
+  --app-text: #F5F2EC;
+  --app-text-secondary: #D4CCC2;
+  --app-text-muted: #9A9186;
+  --app-accent: #EAE3D9;
+  --app-accent-hover: #FFFFFF;
+  --app-accent-text: #151413;
+  --app-footer-bg: #11100F;
+  --app-footer-surface: #1E1C1A;
+  --app-footer-border: #302C28;
+  --app-footer-text: #F5F2EC;
+  --app-footer-muted: #9A9186;
+  --app-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.25);
+  --app-shadow-elevated: 0 16px 40px rgba(0, 0, 0, 0.45);
+
+  --app-sage: #6AC7A5;
+  --app-sage-bg: rgba(106, 199, 165, 0.14);
+  --app-sage-border: rgba(106, 199, 165, 0.32);
+  --app-clay: #ED827B;
+  --app-clay-bg: rgba(237, 130, 123, 0.14);
+  --app-clay-border: rgba(237, 130, 123, 0.32);
+  --app-ochre: #E3B573;
+  --app-ochre-bg: rgba(227, 181, 115, 0.14);
+  --app-ochre-border: rgba(227, 181, 115, 0.32);
+  --app-slate: #89B2D9;
+  --app-slate-bg: rgba(137, 178, 217, 0.14);
+  --app-slate-border: rgba(137, 178, 217, 0.32);
 }
 
 @layer base {
@@ -97,7 +205,6 @@
     scroll-behavior: smooth;
     background-color: var(--app-bg);
     color: var(--app-text);
-    /* [変更箇所] 横スクロール防止 & モバイルでのタップハイライト整理 */
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
@@ -106,7 +213,7 @@
     background-color: var(--app-bg);
     color: var(--app-text);
     font-size: 16px;
-    line-height: 1.6;
+    line-height: 1.65;
     font-feature-settings: "palt" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -114,7 +221,7 @@
     min-height: 100dvh;
   }
 
-  /* [変更箇所] iOS自動ズーム防止のためフォーム入力欄の最小フォントサイズを16pxに統一 */
+  /* iOS自動ズーム防止のためフォーム入力欄の最小フォントサイズを16pxに統一 */
   input[type="text"],
   input[type="email"],
   input[type="number"],
@@ -130,12 +237,12 @@
     input[type="number"].desktop-compact,
     input[type="date"].desktop-compact,
     select.desktop-compact {
-      font-size: 0.875rem;
+      font-size: 0.9375rem;
     }
   }
 }
 
-/* [変更箇所] テーマ連動ユーティリティクラス */
+/* テーマ連動ユーティリティクラス */
 .app-canvas {
   background-color: var(--app-bg);
   color: var(--app-text);
@@ -145,27 +252,47 @@
   border-color: var(--app-border);
   color: var(--app-text);
 }
+.app-card {
+  background-color: var(--app-surface);
+  border: 1px solid var(--app-border);
+  color: var(--app-text);
+  box-shadow: var(--app-shadow);
+}
 .app-surface-subtle {
   background-color: var(--app-surface-subtle);
   border-color: var(--app-border);
   color: var(--app-text);
 }
+.app-input {
+  background-color: var(--app-surface);
+  border: 1px solid var(--app-border-strong);
+  color: var(--app-text);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+.app-input::placeholder {
+  color: var(--app-text-muted);
+}
+.app-input:focus {
+  outline: none;
+  border-color: var(--app-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 14%, transparent);
+}
 .app-header-glass {
   background-color: var(--app-header-bg);
   border-color: var(--app-border);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 
-/* [変更箇所] ボタン押下時の scale(0.97) タクタイルフィードバック */
+/* ボタン押下時の scale(0.97) タクタイルフィードバック */
 .tap-scale {
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 .tap-scale:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-/* [変更箇所] iOSセーフエリア用ユーティリティ */
+/* iOS/Android セーフエリア用ユーティリティ */
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -186,7 +313,7 @@
   scrollbar-width: none;
 }
 
-/* Refined Greige Custom Scrollbar */
+/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -199,7 +326,7 @@
   border-radius: 9999px;
 }
 
-/* [変更箇所] レンジスライダーのカスタムスタイル（タッチしやすい44px領域対応） */
+/* レンジスライダーのカスタムスタイル（タッチしやすい44px領域対応） */
 input[type="range"].soloa-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -229,7 +356,7 @@ input[type="range"].soloa-slider::-moz-range-thumb {
   cursor: pointer;
 }
 
-/* [変更箇所] prefers-reduced-motion を尊重し、動きを最小化 */
+/* prefers-reduced-motion を尊重 */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -246,7 +373,7 @@ input[type="range"].soloa-slider::-moz-range-thumb {
   }
 }
 
-/* Print Styles for PDF / Paper Printing (Preserved for crisp non-blank PDF output) */
+/* Print Styles for PDF / Paper Printing */
 @media print {
   body * {
     visibility: hidden;

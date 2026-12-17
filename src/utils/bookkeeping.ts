@@ -1,18 +1,62 @@
 import { JournalEntry, BookkeepingReport, ACCOUNT_LIST, AccountType } from '../types';
 import * as XLSX from 'xlsx';
 
+/**
+ * Resolve the accounting category of an account name.
+ * Handles legacy/alias names (e.g. '売上高') and tax suspense accounts accurately.
+ */
+export function getAccountType(name: string): AccountType {
+  const found = ACCOUNT_LIST.find(a => a.name === name);
+  if (found) return found.type;
+  if (name === '売上高') return 'revenue';
+  if (name === '仮払消費税') return 'asset';
+  if (name === '仮受消費税' || name === '預り金') return 'liability';
+  return 'expense';
+}
+
+/**
+ * Determine whether an account normally carries a debit balance (借方増).
+ * In Japanese sole-proprietor bookkeeping, 事業主貸 is a debit-normal equity/drawings account.
+ */
+export function isDebitBalanceAccount(name: string): boolean {
+  if (name === '事業主貸') return true;
+  const type = getAccountType(name);
+  return type === 'asset' || type === 'expense';
+}
+
+/**
+ * Check if an account name represents revenue (売上・売上高・雑収入 etc.).
+ */
+export function isRevenueAccount(name: string): boolean {
+  return getAccountType(name) === 'revenue';
+}
+
+/**
+ * Check if an account name represents an expense.
+ */
+export function isExpenseAccount(name: string): boolean {
+  return getAccountType(name) === 'expense';
+}
+
+/**
+ * Calculate P/L, B/S (official Blue Return layout), Trial Balance, and real double-entry balance check.
+ */
 export function calculateReport(entries: JournalEntry[]): BookkeepingReport {
-  // 1. Initialize trial balance object for each account
   const trialBalances: { [accountName: string]: { debit: number; credit: number } } = {};
 
-  // Preset all known accounts so they are present in the trial balance
   for (const acc of ACCOUNT_LIST) {
     trialBalances[acc.name] = { debit: 0, credit: 0 };
   }
 
-  // 2. Accumulate all debit and credit sums
+  let totalDebitSum = 0;
+  let totalCreditSum = 0;
+
   for (const entry of entries) {
-    // Ensure the trialBalances key exists (in case of dynamic/unmapped account strings)
+    const dAmt = Number(entry.debitAmount) || 0;
+    const cAmt = Number(entry.creditAmount) || 0;
+    totalDebitSum += dAmt;
+    totalCreditSum += cAmt;
+
     if (!trialBalances[entry.debitAccount]) {
       trialBalances[entry.debitAccount] = { debit: 0, credit: 0 };
     }
@@ -20,62 +64,50 @@ export function calculateReport(entries: JournalEntry[]): BookkeepingReport {
       trialBalances[entry.creditAccount] = { debit: 0, credit: 0 };
     }
 
-    trialBalances[entry.debitAccount].debit += Number(entry.debitAmount);
-    trialBalances[entry.creditAccount].credit += Number(entry.creditAmount);
+    trialBalances[entry.debitAccount].debit += dAmt;
+    trialBalances[entry.creditAccount].credit += cAmt;
   }
-
-  // 3. Helper function to find account type
-  const getAccountType = (name: string): AccountType => {
-    const found = ACCOUNT_LIST.find(a => a.name === name);
-    return found ? found.type : 'expense'; // Default to expense if not found
-  };
 
   const revenues: { account: string; amount: number }[] = [];
   const expenses: { account: string; amount: number }[] = [];
   const assets: { account: string; amount: number }[] = [];
   const liabilities: { account: string; amount: number }[] = [];
-  const equity: { account: string; amount: number }[] = [];
+  const otherEquity: { account: string; amount: number }[] = [];
 
   let totalAssets = 0;
   let totalLiabilities = 0;
 
-  // Track equity parts
-  let motonirekin = 0;   // 元入金 (Credited +)
-  let jigyounushikari = 0;  // 事業主借 (Credited +)
-  let jigyounushikashi = 0; // 事業主貸 (Debited +)
+  let motonirekin = 0;      // 元入金 (Credit +)
+  let jigyounushikari = 0;  // 事業主借 (Credit +)
+  let jigyounushikashi = 0; // 事業主貸 (Debit +)
+  let otherEquityTotal = 0;
 
-  // Calculate balances based on type rules
   for (const [name, balance] of Object.entries(trialBalances)) {
     const type = getAccountType(name);
 
     if (type === 'revenue') {
-      // Revenue increases on Credit
       const bal = balance.credit - balance.debit;
-      if (bal !== 0 || ACCOUNT_LIST.some(a => a.name === name)) {
+      if (bal !== 0) {
         revenues.push({ account: name, amount: bal });
       }
     } else if (type === 'expense') {
-      // Expense increases on Debit
       const bal = balance.debit - balance.credit;
-      if (bal !== 0 || ACCOUNT_LIST.some(a => a.name === name)) {
+      if (bal !== 0) {
         expenses.push({ account: name, amount: bal });
       }
     } else if (type === 'asset') {
-      // Asset increases on Debit
       const bal = balance.debit - balance.credit;
-      if (bal !== 0 || ACCOUNT_LIST.some(a => a.name === name)) {
+      if (bal !== 0) {
         assets.push({ account: name, amount: bal });
         totalAssets += bal;
       }
     } else if (type === 'liability') {
-      // Liability increases on Credit
       const bal = balance.credit - balance.debit;
-      if (bal !== 0 || ACCOUNT_LIST.some(a => a.name === name)) {
+      if (bal !== 0) {
         liabilities.push({ account: name, amount: bal });
         totalLiabilities += bal;
       }
     } else if (type === 'equity') {
-      // Track separate balances dynamically
       if (name === '元入金') {
         motonirekin = balance.credit - balance.debit;
       } else if (name === '事業主借') {
@@ -84,45 +116,192 @@ export function calculateReport(entries: JournalEntry[]): BookkeepingReport {
         jigyounushikashi = balance.debit - balance.credit;
       } else {
         const bal = balance.credit - balance.debit;
-        equity.push({ account: name, amount: bal });
+        if (bal !== 0) {
+          otherEquity.push({ account: name, amount: bal });
+          otherEquityTotal += bal;
+        }
       }
     }
   }
 
-  // Calculate Net Income (当期純利益) = Revenues - Expenses
   const totalRevenues = revenues.reduce((sum, item) => sum + item.amount, 0);
   const totalExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
   const netIncome = totalRevenues - totalExpenses;
 
-  // Group equity items to present under BS
-  equity.push({ account: '元入金', amount: motonirekin });
-  equity.push({ account: '事業主借', amount: jigyounushikari });
-  equity.push({ account: '事業主貸', amount: -jigyounushikashi }); // In BS, jigyounushikashi serves as a deduction from equity, so normally it has opposite sign. Let's list positive for presentation or actual calculations.
+  // Net Equity = 元入金 + 事業主借 - 事業主貸 + その他純資産 + 当期純利益
+  const totalEquity = motonirekin + jigyounushikari - jigyounushikashi + otherEquityTotal + netIncome;
 
-  // Total Equity = 元入金 + 事業主借 - 事業主貸 + 当期純利益
-  const totalEquity = motonirekin + jigyounushikari - jigyounushikashi + netIncome;
+  // 国税庁 青色申告決算書（4面：貸借対照表）の正式様式
+  // 左側（資産の部）：純資産以外の全資産 + 事業主貸
+  // 右側（負債・資本の部）：全負債 + 事業主借 + 元入金 + その他純資産 + 青色申告特別控除前の所得金額（当期純利益）
+  const bsLeftTotal = totalAssets + jigyounushikashi;
+  const bsRightTotal = totalLiabilities + jigyounushikari + motonirekin + otherEquityTotal + netIncome;
+  const balanceDiff = bsLeftTotal - bsRightTotal;
+  const isBalanced = balanceDiff === 0 && totalDebitSum === totalCreditSum;
 
   return {
     netIncome,
+    totalRevenues,
+    totalExpenses,
     totalAssets,
     totalLiabilities,
     totalEquity,
+    ownerDrawings: jigyounushikashi,
+    ownerContributions: jigyounushikari,
+    openingCapital: motonirekin,
+    bsLeftTotal,
+    bsRightTotal,
+    totalDebitSum,
+    totalCreditSum,
+    balanceDiff,
+    isBalanced,
     trialBalances,
-    revenues: revenues.filter(v => v.amount !== 0),
-    expenses: expenses.filter(v => v.amount !== 0),
-    assets: assets.filter(v => v.amount !== 0),
-    liabilities: liabilities.filter(v => v.amount !== 0),
+    revenues,
+    expenses,
+    assets,
+    liabilities,
     equity: [
       { account: '元入金', amount: motonirekin },
       { account: '事業主借', amount: jigyounushikari },
-      { account: '事業主貸', amount: jigyounushikashi }, // show positive balance for list
+      { account: '事業主貸', amount: jigyounushikashi },
+      ...otherEquity,
     ],
   };
 }
 
 /**
- * Generate standard CSV file contents of the journal entries
- * Matches Yayoi or general accounting soft format for easy copy-paste
+ * Build official Blue Return Balance Sheet left (資産の部) and right (負債・資本の部) line items.
+ * Both columns sum cleanly to bsLeftTotal and bsRightTotal respectively.
+ */
+export function buildBlueReturnBsRows(report: BookkeepingReport): {
+  leftItems: { account: string; amount: number; tag?: string }[];
+  rightItems: { account: string; amount: number; tag?: string }[];
+} {
+  const leftItems: { account: string; amount: number; tag?: string }[] = [
+    ...report.assets.map(a => ({ account: a.account, amount: a.amount })),
+  ];
+  if (report.ownerDrawings !== 0) {
+    leftItems.push({
+      account: '事業主貸',
+      amount: report.ownerDrawings,
+      tag: '個人生活費等への引出',
+    });
+  }
+
+  const rightItems: { account: string; amount: number; tag?: string }[] = [
+    ...report.liabilities.map(l => ({ account: l.account, amount: l.amount, tag: '負債' })),
+  ];
+  if (report.ownerContributions !== 0) {
+    rightItems.push({
+      account: '事業主借',
+      amount: report.ownerContributions,
+      tag: '個人資金の預入',
+    });
+  }
+  rightItems.push({
+    account: '元入金',
+    amount: report.openingCapital,
+    tag: '期首資本',
+  });
+  rightItems.push({
+    account: '青色申告特別控除前の所得金額',
+    amount: report.netIncome,
+    tag: 'P/Lより転記',
+  });
+
+  return { leftItems, rightItems };
+}
+
+/**
+ * Generate full Blue Return year-end carry-forward entries for ALL asset and liability accounts.
+ * Ensures next year's opening 元入金 = 期末資産合計 - 期末負債合計
+ * (= 前期首元入金 + 事業主借 - 事業主貸 + 当期純利益).
+ */
+export function generateYearEndClosingEntries(
+  fromYearEntries: JournalEntry[],
+  fromYear: string,
+  nextYear: string
+): {
+  entries: JournalEntry[];
+  nextOpeningCapital: number;
+  assetTotal: number;
+  liabilityTotal: number;
+} {
+  const report = calculateReport(fromYearEntries);
+  const openingDate = `${nextYear}-01-01`;
+  const stamp = Date.now();
+  const entries: JournalEntry[] = [];
+  let seq = 1;
+
+  // 1. Carry forward ALL asset accounts (資産の部すべて)
+  for (const asset of report.assets) {
+    if (asset.amount === 0) continue;
+    if (asset.amount > 0) {
+      entries.push({
+        id: `closing-asset-${stamp}-${seq++}`,
+        date: openingDate,
+        debitAccount: asset.account,
+        debitAmount: asset.amount,
+        creditAccount: '元入金',
+        creditAmount: asset.amount,
+        description: `${fromYear}年度からの繰越${asset.account}（期首残高）`,
+        explanation: `${fromYear}年度末の${asset.account}残高を${nextYear}年度の期首残高・元入金へ自動繰越`,
+      });
+    } else {
+      const absAmt = Math.abs(asset.amount);
+      entries.push({
+        id: `closing-asset-neg-${stamp}-${seq++}`,
+        date: openingDate,
+        debitAccount: '元入金',
+        debitAmount: absAmt,
+        creditAccount: asset.account,
+        creditAmount: absAmt,
+        description: `${fromYear}年度からの繰越${asset.account}（期首マイナス残高）`,
+        explanation: `${fromYear}年度末の${asset.account}マイナス残高を${nextYear}年度へ自動繰越`,
+      });
+    }
+  }
+
+  // 2. Carry forward ALL liability accounts (買掛金・未払金・借入金・預り金・仮受消費税など)
+  for (const liab of report.liabilities) {
+    if (liab.amount === 0) continue;
+    if (liab.amount > 0) {
+      entries.push({
+        id: `closing-liab-${stamp}-${seq++}`,
+        date: openingDate,
+        debitAccount: '元入金',
+        debitAmount: liab.amount,
+        creditAccount: liab.account,
+        creditAmount: liab.amount,
+        description: `${fromYear}年度からの繰越${liab.account}（期首負債残高）`,
+        explanation: `${fromYear}年度末の${liab.account}残高を${nextYear}年度の期首負債として自動繰越`,
+      });
+    } else {
+      const absAmt = Math.abs(liab.amount);
+      entries.push({
+        id: `closing-liab-neg-${stamp}-${seq++}`,
+        date: openingDate,
+        debitAccount: liab.account,
+        debitAmount: absAmt,
+        creditAccount: '元入金',
+        creditAmount: absAmt,
+        description: `${fromYear}年度からの繰越${liab.account}（期首過払残高）`,
+        explanation: `${fromYear}年度末の${liab.account}過払残高を${nextYear}年度へ自動繰越`,
+      });
+    }
+  }
+
+  const nextOpeningCapital = report.totalAssets - report.totalLiabilities;
+  return {
+    entries,
+    nextOpeningCapital,
+    assetTotal: report.totalAssets,
+    liabilityTotal: report.totalLiabilities,
+  };
+}
+
+/**
+ * Generate standard CSV file contents of the journal entries.
  */
 export function exportToCSV(entries: JournalEntry[]): string {
   const headers = [
@@ -150,15 +329,16 @@ export function exportToCSV(entries: JournalEntry[]): string {
     ...rows.map(r => r.map(cell => `"${cell}"`).join(','))
   ].join('\r\n');
 
-  // Return with BOM for Excel Japanese encoding safety
   return '\uFEFF' + csvContent;
 }
 
 /**
- * Generate complete combined CSV containing Journal Entries + P/L + B/S
+ * Generate complete combined CSV containing Journal Entries + P/L + B/S (Blue Return official format).
  */
-export function exportAllToCSV(entries: JournalEntry[]): string {
-  const report = calculateReport(entries);
+export function exportAllToCSV(entries: JournalEntry[], bsSourceEntries?: JournalEntry[]): string {
+  const plReport = calculateReport(entries);
+  const bsReport = bsSourceEntries ? calculateReport(bsSourceEntries) : plReport;
+  const { leftItems, rightItems } = buildBlueReturnBsRows(bsReport);
 
   let output = '\uFEFF';
 
@@ -175,46 +355,35 @@ export function exportAllToCSV(entries: JournalEntry[]): string {
   output += '=== 2. 青色・白色申告 損益計算書 (Profit & Loss Statement) ===\r\n';
   output += '区分,勘定科目,金額(円)\r\n';
   output += '【売上（収入）の部】\r\n';
-  report.revenues.forEach(r => {
-    output += `売上,${r.account},${r.amount}\r\n`;
+  plReport.revenues.forEach(r => {
+    output += `売上,"${r.account}",${r.amount}\r\n`;
   });
-  output += `売上（収入）合計,,${report.revenues.reduce((s, r) => s + r.amount, 0)}\r\n\r\n`;
+  output += `売上（収入）合計,,${plReport.totalRevenues}\r\n\r\n`;
 
   output += '【必要経費（支出）の部】\r\n';
-  report.expenses.forEach(x => {
-    output += `必要経費,${x.account},${x.amount}\r\n`;
+  plReport.expenses.forEach(x => {
+    output += `必要経費,"${x.account}",${x.amount}\r\n`;
   });
-  output += `必要経費合計,,${report.expenses.reduce((s, x) => s + x.amount, 0)}\r\n\r\n`;
-  output += `当期純利益（差引儲け）,,${report.netIncome}\r\n\r\n`;
+  output += `必要経費合計,,${plReport.totalExpenses}\r\n\r\n`;
+  output += `青色申告特別控除前の所得金額（当期純利益）,,${plReport.netIncome}\r\n\r\n`;
 
   output += '\r\n';
 
-  // 3. 貸借対照表 (B/S) セクション
-  output += '=== 3. 貸借対照表 (Balance Sheet) ===\r\n';
-  output += '資産の部,金額(円),負債・純資産の部,金額(円)\r\n';
-  
-  const maxBsRows = Math.max(
-    report.assets.length,
-    report.liabilities.length + report.equity.length + 1
-  );
+  // 3. 貸借対照表 (B/S) セクション（国税庁青色申告決算書 正式様式：左＝資産+事業主貸 / 右＝負債+事業主借+元入金+所得）
+  output += '=== 3. 貸借対照表 (Balance Sheet・青色申告決算書様式) ===\r\n';
+  output += '資産の部,金額(円),負債・資本の部,金額(円)\r\n';
 
-  const rightSide: { name: string; amount: number }[] = [
-    ...report.liabilities.map(l => ({ name: l.account, amount: l.amount })),
-    ...report.equity.map(e => ({ name: e.account, amount: e.amount })),
-    { name: '当期純利益', amount: report.netIncome }
-  ];
-
+  const maxBsRows = Math.max(leftItems.length, rightItems.length);
   for (let i = 0; i < maxBsRows; i++) {
-    const leftAsset = report.assets[i];
-    const rightItem = rightSide[i];
-
-    const leftStr = leftAsset ? `"${leftAsset.account}",${leftAsset.amount}` : ',';
-    const rightStr = rightItem ? `"${rightItem.name}",${rightItem.amount}` : ',';
-
+    const left = leftItems[i];
+    const right = rightItems[i];
+    const leftStr = left ? `"${left.account}",${left.amount}` : ',';
+    const rightStr = right ? `"${right.account}",${right.amount}` : ',';
     output += `${leftStr},${rightStr}\r\n`;
   }
 
-  output += `資産合計,${report.totalAssets},負債・純資産合計,${report.totalLiabilities + report.totalEquity}\r\n`;
+  output += `資産の部 合計,${bsReport.bsLeftTotal},負債・資本の部 合計,${bsReport.bsRightTotal}\r\n`;
+  output += `貸借差額,${bsReport.balanceDiff},判定,"${bsReport.isBalanced ? '完全一致 (正常)' : '不一致あり'}"\r\n`;
 
   return output;
 }
@@ -222,10 +391,16 @@ export function exportAllToCSV(entries: JournalEntry[]): string {
 /**
  * Generate and download multi-sheet Excel Workbook (.xlsx)
  * Containing: Cover Summary, Journal Entries (仕訳帳), Profit & Loss (損益計算書),
- * Balance Sheet (貸借対照表), and General Ledger (総勘定元帳)
+ * Balance Sheet (貸借対照表・青色申告決算書様式), and General Ledger (総勘定元帳).
  */
-export function exportToExcelWorkbook(entries: JournalEntry[], fiscalYear: string = '2026'): void {
-  const report = calculateReport(entries);
+export function exportToExcelWorkbook(
+  entries: JournalEntry[],
+  fiscalYear: string = '2026',
+  bsSourceEntries?: JournalEntry[]
+): void {
+  const plReport = calculateReport(entries);
+  const bsReport = bsSourceEntries ? calculateReport(bsSourceEntries) : plReport;
+  const { leftItems, rightItems } = buildBlueReturnBsRows(bsReport);
   const wb = XLSX.utils.book_new();
 
   // 1. Cover & Summary Sheet (表紙・決算概要)
@@ -238,13 +413,13 @@ export function exportToExcelWorkbook(entries: JournalEntry[], fiscalYear: strin
     ['総仕訳件数', `${entries.length} 件`],
     ['法定帳簿保存義務期間', '7年間 (国税通則法・所得税法)'],
     ['', ''],
-    ['■ 決算要約 (損益サマリー)', ''],
-    ['総売上高 (収入金額)', report.revenues.reduce((s, r) => s + r.amount, 0)],
-    ['必要経費 合計', report.expenses.reduce((s, x) => s + x.amount, 0)],
-    ['当期純利益 (所得金額)', report.netIncome],
-    ['資産合計', report.totalAssets],
-    ['負債・純資産合計', report.totalLiabilities + report.totalEquity],
-    ['貸借一致判定', (report.totalAssets === (report.totalLiabilities + report.totalEquity)) ? '完全一致 (正常)' : '不一致あり']
+    ['■ 決算要約 (損益・貸借サマリー)', ''],
+    ['総売上高 (収入金額)', plReport.totalRevenues],
+    ['必要経費 合計', plReport.totalExpenses],
+    ['青色申告特別控除前の所得金額 (当期純利益)', plReport.netIncome],
+    ['B/S 資産の部合計 (資産＋事業主貸)', bsReport.bsLeftTotal],
+    ['B/S 負債・資本の部合計 (負債＋元入金＋事業主借＋所得)', bsReport.bsRightTotal],
+    ['貸借一致判定', bsReport.isBalanced ? '完全一致 (差額 0円)' : `不一致あり (差額 ${bsReport.balanceDiff.toLocaleString()}円)`]
   ];
   const wsCover = XLSX.utils.aoa_to_sheet(coverData);
   XLSX.utils.book_append_sheet(wb, wsCover, '1.表紙・決算概要');
@@ -268,73 +443,68 @@ export function exportToExcelWorkbook(entries: JournalEntry[], fiscalYear: strin
     ['区分', '勘定科目', '金額 (円)'],
     ['【売上（収入）の部】', '', '']
   ];
-  report.revenues.forEach(r => plData.push(['売上', r.account, r.amount]));
-  plData.push(['売上高 合計', '', report.revenues.reduce((s, r) => s + r.amount, 0)]);
+  plReport.revenues.forEach(r => plData.push(['売上', r.account, r.amount]));
+  plData.push(['売上高 合計', '', plReport.totalRevenues]);
   plData.push(['', '', '']);
   plData.push(['【必要経費（支出）の部】', '', '']);
-  report.expenses.forEach(x => plData.push(['必要経費', x.account, x.amount]));
-  plData.push(['必要経費 合計', '', report.expenses.reduce((s, x) => s + x.amount, 0)]);
+  plReport.expenses.forEach(x => plData.push(['必要経費', x.account, x.amount]));
+  plData.push(['必要経費 合計', '', plReport.totalExpenses]);
   plData.push(['', '', '']);
-  plData.push(['【当期純利益（所得金額）】', '', report.netIncome]);
+  plData.push(['【青色申告特別控除前の所得金額（当期純利益）】', '', plReport.netIncome]);
 
   const wsPL = XLSX.utils.aoa_to_sheet(plData);
   XLSX.utils.book_append_sheet(wb, wsPL, '3.損益計算書(PL)');
 
-  // 4. Balance Sheet (貸借対照表 B/S)
+  // 4. Balance Sheet (貸借対照表 B/S・青色申告決算書 正式様式)
   const bsData: (string | number)[][] = [
-    ['資産の部', '金額(円)', '', '負債・純資産の部', '金額(円)'],
+    ['資産の部', '金額(円)', '', '負債・資本の部', '金額(円)'],
   ];
 
-  const rightItems: { name: string; amount: number }[] = [
-    ...report.liabilities.map(l => ({ name: l.account, amount: l.amount })),
-    ...report.equity.map(e => ({ name: e.account, amount: e.amount })),
-    { name: '当期純利益', amount: report.netIncome }
-  ];
-
-  const maxLen = Math.max(report.assets.length, rightItems.length);
+  const maxLen = Math.max(leftItems.length, rightItems.length);
   for (let i = 0; i < maxLen; i++) {
-    const asset = report.assets[i];
+    const left = leftItems[i];
     const right = rightItems[i];
     bsData.push([
-      asset ? asset.account : '',
-      asset ? asset.amount : '',
+      left ? left.account : '',
+      left ? left.amount : '',
       '',
-      right ? right.name : '',
+      right ? right.account : '',
       right ? right.amount : ''
     ]);
   }
   bsData.push([
-    '資産合計',
-    report.totalAssets,
+    '資産の部 合計',
+    bsReport.bsLeftTotal,
     '',
-    '負債・純資産合計',
-    report.totalLiabilities + report.totalEquity
+    '負債・資本の部 合計',
+    bsReport.bsRightTotal
   ]);
 
   const wsBS = XLSX.utils.aoa_to_sheet(bsData);
   XLSX.utils.book_append_sheet(wb, wsBS, '4.貸借対照表(BS)');
 
   // 5. General Ledger (総勘定元帳 G/L)
+  const glSource = bsSourceEntries || entries;
   const usedAccounts = Array.from(new Set([
-    ...entries.map(e => e.debitAccount),
-    ...entries.map(e => e.creditAccount)
+    ...glSource.map(e => e.debitAccount),
+    ...glSource.map(e => e.creditAccount)
   ])).sort();
 
   const glData: (string | number)[][] = [
-    ['【総勘定元帳 (General Ledger) 明細】', '', '', '', '', '', '']
+    ['【総勘定元帳 (General Ledger) 明細】', '', '', '', '', '']
   ];
 
   for (const acc of usedAccounts) {
-    glData.push(['', '', '', '', '', '', '']);
-    glData.push([`■ 勘定科目：${acc}`, '', '', '', '', '', '']);
+    glData.push(['', '', '', '', '', '']);
+    glData.push([`■ 勘定科目：${acc}`, '', '', '', '', '']);
     glData.push(['取引日', '相手勘定科目', '摘要・取引内容', '借方金額(円)', '貸方金額(円)', '差引残高(円)']);
 
-    const accEntries = entries
+    const accEntries = glSource
       .filter(e => e.debitAccount === acc || e.creditAccount === acc)
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    const accTypeInfo = ACCOUNT_LIST.find(a => a.name === acc);
-    const isDebitBalance = !accTypeInfo || accTypeInfo.type === 'asset' || accTypeInfo.type === 'expense';
+    // 事業主貸も含め、借方残高科目を画面と完全に一致させる
+    const isDebitBalance = isDebitBalanceAccount(acc);
 
     let runningBalance = 0;
     for (const e of accEntries) {
@@ -363,14 +533,12 @@ export function exportToExcelWorkbook(entries: JournalEntry[], fiscalYear: strin
   const wsGL = XLSX.utils.aoa_to_sheet(glData);
   XLSX.utils.book_append_sheet(wb, wsGL, '5.総勘定元帳(GL)');
 
-  // Trigger download
   const fileName = `青色申告_確定申告全帳簿(総勘定元帳付き)_${fiscalYear}年度.xlsx`;
   XLSX.writeFile(wb, fileName);
 }
 
 /**
- * Dummy initial data for Japanese solo-proprietors showing typical start of year
- * plus standard transactions so they are motivated immediately on initial load.
+ * Initial sample entries for Japanese solo-proprietors.
  */
 export const INITIAL_ENTRIES: JournalEntry[] = [
   {
@@ -411,7 +579,7 @@ export const INITIAL_ENTRIES: JournalEntry[] = [
     creditAccount: '売上',
     creditAmount: 350000,
     description: '4月分システム開発案件・報酬振込',
-    explanation: '売上がメイン口座に振り込まれました。借方が普通預金、貸方が売上となります。源泉徴収されている場合は「事業主貸」か「仮払税金」として一部を分けて計上することも可能です。'
+    explanation: '売上がメイン口座に振り込まれました。借方が普通預金、貸方が売上となります。源泉徴収されている場合は「事業主貸」として源泉徴収税額を分けて計上します。'
   },
   {
     id: 'tx-5',
@@ -461,6 +629,6 @@ export const INITIAL_ENTRIES: JournalEntry[] = [
     creditAccount: '普通預金',
     creditAmount: 60000,
     description: '生活費として個人の財布への引き出し',
-    explanation: '事業用の口座から個人用の生活費などを引き落としたときは「事業主貸」勘定を使います。これは経費ではなく、純資産を減額する勘定科目です。'
+    explanation: '事業用の口座から個人用の生活費などを引き落としたときは「事業主貸」勘定を使います。これは経費ではなく、貸借対照表の資産の部（事業主貸）に計上されます。'
   }
 ];

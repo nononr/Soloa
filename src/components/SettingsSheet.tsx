@@ -54,10 +54,12 @@ interface SettingsSheetProps {
   onUndoAllCarryForward: () => void;
 }
 
-const THEME_OPTIONS: { id: AppTheme; label: string; swatch: string }[] = [
-  { id: 'greige', label: 'グレージュ', swatch: '#D5CDC2' },
-  { id: 'light', label: 'ライト', swatch: '#FFFFFF' },
-  { id: 'dark', label: 'ダーク', swatch: '#292623' },
+const THEME_OPTIONS: { id: AppTheme; label: string; bgSwatch: string; accentSwatch: string }[] = [
+  { id: 'greige', label: 'グレージュ', bgSwatch: '#F5F2EC', accentSwatch: '#342F2A' },
+  { id: 'cool-gray', label: 'クールグレー', bgSwatch: '#EEF2F6', accentSwatch: '#223042' },
+  { id: 'light', label: 'シンプルホワイト', bgSwatch: '#FFFFFF', accentSwatch: '#18181B' },
+  { id: 'muted-green', label: 'くすみグリーン', bgSwatch: '#ECF1ED', accentSwatch: '#2B4F40' },
+  { id: 'dark', label: 'ダークモード', bgSwatch: '#201E1C', accentSwatch: '#EAE3D9' },
 ];
 
 export const SettingsSheet: React.FC<SettingsSheetProps> = ({
@@ -325,13 +327,13 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 </div>
               </section>
 
-              {/* セクション2: テーマ設定 */}
+              {/* セクション2: テーマカラー設定（5色） */}
               <section className="space-y-3">
                 <h3 className="text-xs font-semibold tracking-wider text-[var(--app-text-muted)] px-1 flex items-center gap-1.5">
                   <Palette className="w-3.5 h-3.5" />
-                  <span>テーマ</span>
+                  <span>テーマカラー（5色）</span>
                 </h3>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   {THEME_OPTIONS.map((opt) => {
                     const active = settings.theme === opt.id;
                     return (
@@ -342,17 +344,30 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                           onUpdateSettings({ ...settings, theme: opt.id });
                           playFeedback('tap');
                         }}
-                        className={`min-h-[48px] px-3 py-2.5 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 tap-scale cursor-pointer ${
+                        aria-pressed={active}
+                        className={`min-h-[52px] px-3.5 py-2.5 rounded-xl border text-sm font-semibold flex items-center justify-between gap-2 tap-scale cursor-pointer ${
                           active
-                            ? 'border-[var(--app-accent)] bg-[var(--app-accent)] text-[var(--app-accent-text)]'
+                            ? 'border-[var(--app-accent)] bg-[var(--app-accent)] text-[var(--app-accent-text)] shadow-sm'
                             : 'border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-text)] hover:bg-[var(--app-surface-muted)]'
                         }`}
                       >
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
-                          style={{ backgroundColor: opt.swatch }}
-                        />
-                        <span className="truncate">{opt.label}</span>
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-5 h-5 rounded-full border border-black/15 shrink-0 flex items-center justify-center shadow-inner"
+                            style={{ backgroundColor: opt.bgSwatch }}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-full"
+                              style={{ backgroundColor: opt.accentSwatch }}
+                            />
+                          </span>
+                          <span className="truncate">{opt.label}</span>
+                        </span>
+                        {active && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white/15 shrink-0">
+                            選択中
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -542,7 +557,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                 </h3>
                 <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)] p-3.5 space-y-3">
                   <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
-                    年度末の現金・普通預金・売掛金の残高を集計し、翌年度の期首残高（元入金）として繰り越します。
+                    年度末の全資産（現金・普通預金・売掛金・仮払消費税・備品等）と全負債（買掛金・未払金・借入金・預り金等）の残高を集計し、翌年度の期首残高および新元入金へ正確に繰り越します。
                   </p>
 
                   {/* 対象年度選択 + 繰越実行 */}
