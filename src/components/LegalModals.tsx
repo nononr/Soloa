@@ -97,7 +97,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
             {activeTab === 'terms' && (
               <div className="space-y-4">
                 <div className="bg-[var(--app-surface-subtle)] border border-[var(--app-border)] rounded-xl p-3.5 text-xs">
-                  本規約は、本アプリケーション「Soloa（ソロア）」の利用条件を定めるものです。
+                  本規約は、本アプリケーション「KAKUTEI」の利用条件を定めるものです。
                 </div>
                 <div className="space-y-1">
                   <h4 className="font-semibold text-[var(--app-text)] text-sm">第1条（適用および目的）</h4>

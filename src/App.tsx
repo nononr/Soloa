@@ -6,18 +6,14 @@ import {
   BarChart3,
   BookOpen,
   Download,
-  Upload,
   Plus,
   Trash2,
   Search,
   ArrowRight,
-  RefreshCw,
   AlertCircle,
   CheckCircle,
   FileText,
-  ArrowLeftRight,
   FileUp,
-  Layers,
   Edit3,
   AlertTriangle,
   Calendar,
@@ -31,12 +27,10 @@ import {
   Receipt,
   Landmark,
   Wallet,
-  Percent,
   Settings,
   RotateCcw,
   SlidersHorizontal,
   X,
-  XCircle,
   FileSpreadsheet as ExcelIcon,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -61,6 +55,7 @@ import { QuickEntrySheet, QuickEntryMode } from './components/QuickEntrySheet';
 import { FileReviewModal, ParsedFileEntryDraft } from './components/FileReviewModal';
 import { PrintableReport } from './components/PrintableReport';
 import { LegalModal, AoShiroModal } from './components/LegalModals';
+import { KakuteiLogo } from './components/KakuteiLogo';
 
 export default function App() {
   // --- STATE ---
@@ -132,24 +127,8 @@ export default function App() {
   );
   const trashCount = deletedEntries.length + deletedDocs.length;
 
-  // Main navigation tabs (default to 'journal' so users see clean ledger + KPI immediately)
-  const [activeTab, setActiveTab] = useState<'journal' | 'report' | 'ledger' | 'documents' | 'ai'>('journal');
-  // Plan A segmented entry mode inside 'ai' (新規追加) full-page tab
-  const [entryWorkspaceMode, setEntryWorkspaceMode] = useState<'manual' | 'ai' | 'file'>('ai');
-
-  // AI Assistant states (full-page tab)
-  const [prompt, setPrompt] = useState('');
-  const [isAiLoading, setIsAiLoading] = useState(false);
-  const [aiSuggestion, setAiSuggestion] = useState<{
-    date: string;
-    debitAccount: string;
-    creditAccount: string;
-    amount: number;
-    description: string;
-    explanation: string;
-  } | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [loadingTipIndex, setLoadingTipIndex] = useState(0);
+  // Main navigation tabs (4 balanced views; all entry flows unified into the bottom-sheet '+ 記帳する' button)
+  const [activeTab, setActiveTab] = useState<'journal' | 'report' | 'ledger' | 'documents'>('journal');
 
   // Document (PDF / Excel / Image) Upload states
   const [isFileLoading, setIsFileLoading] = useState(false);
@@ -157,15 +136,6 @@ export default function App() {
   const [parsedFileName, setParsedFileName] = useState<string | null>(null);
   const [parsedFileEntries, setParsedFileEntries] = useState<ParsedFileEntryDraft[] | null>(null);
   const [showFileModal, setShowFileModal] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-
-  // Manual form states (full-page tab)
-  const [manualDate, setManualDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [manualDebit, setManualDebit] = useState('消耗品費');
-  const [manualDebitAmount, setManualDebitAmount] = useState<number | ''>('');
-  const [manualCredit, setManualCredit] = useState('現金');
-  const [manualDescription, setManualDescription] = useState('');
-  const [manualTaxMode, setManualTaxMode] = useState<'none' | '10' | '8'>('none');
 
   // Filtering states in Journal list (advanced filters collapsed by default for clean UI)
   const [searchQuery, setSearchQuery] = useState('');
@@ -284,16 +254,6 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(timer);
   }, [toast]);
-
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    if (isAiLoading) {
-      interval = setInterval(() => {
-        setLoadingTipIndex((prev) => (prev + 1) % AI_TAX_TIPS.length);
-      }, 4000);
-    }
-    return () => clearInterval(interval);
-  }, [isAiLoading]);
 
   const showToast = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
     if (type === 'success') playFeedback('success');
@@ -508,39 +468,7 @@ export default function App() {
     setUndoToast(null);
   };
 
-  // --- AI & FILE HANDLERS ---
-  const handleAiSuggest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!prompt.trim()) return;
-    setIsAiLoading(true);
-    setAiSuggestion(null);
-    setAiError(null);
-    setLoadingTipIndex(Math.floor(Math.random() * AI_TAX_TIPS.length));
-
-    try {
-      const res = await fetch('/api/suggest-journal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt,
-          currentDate: new Date().toISOString().split('T')[0],
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'AI仕訳の生成に失敗しました。');
-      }
-      setAiSuggestion(data.journal);
-      showToast('AIが仕訳候補を提案しました！', 'info');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'サーバーが混み合っているかAPIキーが未設定です。';
-      setAiError(msg);
-      showToast('仕訳提案でエラーが発生しました。', 'error');
-    } finally {
-      setIsAiLoading(false);
-    }
-  };
-
+  // --- FILE UPLOAD HANDLERS ---
   const processUploadedFile = async (file: File) => {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) {
@@ -730,63 +658,6 @@ export default function App() {
     showToast(`${newJournalEntries.length} 件の仕訳を帳簿に一括登録しました！`, 'success');
   };
 
-  const handleFullManualSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const amount = Number(manualDebitAmount);
-    if (!amount || amount <= 0) {
-      showToast('正しい金額を入力してください。', 'error');
-      return;
-    }
-
-    if (manualTaxMode !== 'none') {
-      const rate = manualTaxMode === '10' ? 1.1 : 1.08;
-      const base = Math.floor(amount / rate);
-      const tax = amount - base;
-      const baseDesc = manualDescription.trim() || `${manualDebit}支払代金`;
-      if (base > 0 && tax > 0) {
-        registerJournalEntry(
-          manualDate,
-          manualDebit,
-          base,
-          manualCredit,
-          base,
-          `${baseDesc}（本体額）`,
-          `税込¥${amount.toLocaleString()}から${manualTaxMode}%消費税を税抜2行分離記帳`,
-          false
-        );
-        registerJournalEntry(
-          manualDate,
-          '仮払消費税',
-          tax,
-          manualCredit,
-          tax,
-          `${baseDesc}（仮払消費税 ${manualTaxMode}%）`,
-          `税抜経理の仮払消費税（流動資産）として計上`,
-          false
-        );
-        setManualDebitAmount('');
-        setManualDescription('');
-        showToast(`本体 ¥${base.toLocaleString()} ＋ 仮払消費税 ¥${tax.toLocaleString()} を2行で記帳しました！`, 'success');
-        return;
-      }
-    }
-
-    const ok = registerJournalEntry(
-      manualDate,
-      manualDebit,
-      amount,
-      manualCredit,
-      amount,
-      manualDescription || `${manualDebit}支払代金`,
-      '手動登録された仕訳です。',
-      false
-    );
-    if (ok) {
-      setManualDebitAmount('');
-      setManualDescription('');
-    }
-  };
-
   // --- EXPORT & BACKUP ---
   const triggerAllCsvDownload = () => {
     try {
@@ -834,7 +705,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `soloa_backup_${new Date().toISOString().split('T')[0]}.json`);
+      link.setAttribute('download', `kakutei_backup_${new Date().toISOString().split('T')[0]}.json`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -1017,12 +888,6 @@ export default function App() {
       }, 0),
     [expenseEntries]
   );
-
-  const assetsGroup = ACCOUNT_LIST.filter((a) => a.type === 'asset');
-  const liabilitiesGroup = ACCOUNT_LIST.filter((a) => a.type === 'liability');
-  const equityGroup = ACCOUNT_LIST.filter((a) => a.type === 'equity');
-  const revenueGroup = ACCOUNT_LIST.filter((a) => a.type === 'revenue');
-  const expenseGroup = ACCOUNT_LIST.filter((a) => a.type === 'expense');
 
   const topExpensesSorted = React.useMemo(
     () => [...report.expenses].filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 5),
@@ -1293,15 +1158,10 @@ export default function App() {
               className="flex items-center gap-2.5 min-w-0 min-h-[44px] text-left tap-scale cursor-pointer shrink-0"
               title="TOPへ戻る"
             >
-              <div className="w-9 h-9 rounded-xl bg-[var(--app-accent)] flex items-center justify-center text-[var(--app-accent-text)] shrink-0 shadow-xs">
-                <Sparkles className="w-4 h-4" strokeWidth={2} />
-              </div>
-              <div className="min-w-0 flex items-baseline gap-2">
-                <span className="text-lg font-extrabold tracking-[-0.03em] text-[var(--app-text)] whitespace-nowrap">
-                  Soloa
-                </span>
-                <span className="text-xs font-semibold text-[var(--app-text-muted)] whitespace-nowrap">
-                  ソロア
+              <KakuteiLogo className="w-9 h-9" variant="c" />
+              <div className="min-w-0 flex items-baseline gap-2.5">
+                <span className="text-lg font-extrabold tracking-[0.04em] text-[var(--app-text)] whitespace-nowrap">
+                  KAKUTEI
                 </span>
                 <span className="hidden lg:inline text-[var(--app-border-strong)] text-xs select-none">｜</span>
                 <span className="hidden lg:inline text-xs font-medium text-[var(--app-text-secondary)]">
@@ -1516,68 +1376,56 @@ export default function App() {
             </div>
           </motion.section>
 
-          {/* --- DESKTOP SEGMENTED NAVIGATION + QUICK ENTRY BUTTON --- */}
-          <div className="hidden md:flex items-center gap-3">
-            <nav
-              role="tablist"
-              aria-label="メインメニュー"
-              className="flex-1 grid grid-cols-5 gap-1.5 bg-[var(--app-surface-muted)] border border-[var(--app-border)] rounded-2xl p-1.5"
-            >
-              {(
-                [
-                  { id: 'journal', label: '仕訳帳', icon: FileSpreadsheet },
-                  { id: 'report', label: '決算書 (PL / BS)', icon: BarChart3 },
-                  { id: 'ledger', label: '元帳・補助簿', icon: BookOpen },
-                  { id: 'documents', label: '証憑保管庫', icon: FolderArchive, count: activeDocs.length },
-                  { id: 'ai', label: '新規追加', icon: Sparkles },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => {
-                      playFeedback('tap');
-                      setActiveTab(tab.id);
-                    }}
-                    className={`relative min-h-[46px] w-full flex items-center justify-center gap-2 px-2.5 py-2.5 rounded-xl font-semibold text-[13px] transition-colors whitespace-nowrap tap-scale cursor-pointer ${
-                      isActive ? 'text-[var(--app-text)]' : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="soloaActiveTab"
-                        transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                        className="absolute inset-0 app-surface rounded-xl border border-[var(--app-border)] shadow-xs"
-                      />
+          {/* --- DESKTOP SEGMENTED NAVIGATION（4項目を均等幅でフルワイド配置・記帳は「＋記帳する」へ一本化） --- */}
+          <nav
+            role="tablist"
+            aria-label="メインメニュー"
+            className="hidden md:grid grid-cols-4 gap-2 w-full bg-[var(--app-surface-muted)] border border-[var(--app-border)] rounded-2xl p-2"
+          >
+            {(
+              [
+                { id: 'journal', label: '仕訳帳', icon: FileSpreadsheet },
+                { id: 'report', label: '決算書 (PL / BS)', icon: BarChart3 },
+                { id: 'ledger', label: '元帳・補助簿', icon: BookOpen },
+                { id: 'documents', label: '証憑保管庫', icon: FolderArchive, count: activeDocs.length },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    playFeedback('tap');
+                    setActiveTab(tab.id);
+                  }}
+                  className={`relative min-h-[48px] w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm transition-colors whitespace-nowrap tap-scale cursor-pointer ${
+                    isActive ? 'text-[var(--app-text)]' : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="kakuteiActiveTab"
+                      transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                      className="absolute inset-0 app-surface rounded-xl border border-[var(--app-border)] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center justify-center gap-2 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.15 : 1.75} />
+                    <span className="truncate">{tab.label}</span>
+                    {'count' in tab && tab.count > 0 && (
+                      <span className="font-mono tabular-nums text-xs font-semibold text-[var(--app-text-muted)]">
+                        ({tab.count})
+                      </span>
                     )}
-                    <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.1 : 1.75} />
-                      <span className="truncate">{tab.label}</span>
-                      {'count' in tab && tab.count > 0 && (
-                        <span className="font-mono tabular-nums text-[11px] font-semibold text-[var(--app-text-muted)]">
-                          ({tab.count})
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            <button
-              type="button"
-              onClick={() => openQuickSheet('manual')}
-              className="min-h-[58px] px-5 rounded-2xl bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-sm inline-flex items-center gap-2 shadow-sm tap-scale cursor-pointer shrink-0"
-            >
-              <Plus className="w-5 h-5" />
-              <span>かんたん記帳</span>
-            </button>
-          </div>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
 
           {/* --- MAIN TAB CONTENT --- */}
           <AnimatePresence mode="wait">
@@ -1784,7 +1632,7 @@ export default function App() {
                             {filteredEntries.length === 0 ? (
                               <tr>
                                 <td colSpan={7} className="text-center py-14 text-sm text-[var(--app-text-muted)]">
-                                  該当する仕訳が見つかりません。右上の「かんたん記帳」から新しい仕訳を登録してください。
+                                  該当する仕訳が見つかりません。右下の「＋記帳する」から新しい仕訳を登録してください。
                                 </td>
                               </tr>
                             ) : (
@@ -2779,472 +2627,6 @@ export default function App() {
                 )}
               </motion.div>
             )}
-
-            {/* ==================== TAB 5: FULL-PAGE ENTRY WORKSPACE (Plan A Segmented 1-Task UI) ==================== */}
-            {activeTab === 'ai' && (
-              <motion.div
-                key="tab-ai"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22 }}
-                className="flex flex-col gap-6"
-              >
-                <div className="app-card rounded-2xl p-5 sm:p-8 flex flex-col gap-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--app-border)] pb-5">
-                    <div>
-                      <h2 className="font-bold text-[var(--app-text)] text-lg tracking-tight">新規仕訳の作成</h2>
-                      <p className="text-xs sm:text-sm text-[var(--app-text-muted)] mt-1">
-                        入力方法を選んで、1つの操作に集中して記帳できます。
-                      </p>
-                    </div>
-
-                    {/* Clean 3-mode segmented control (eliminates 3 stacked forms clutter) */}
-                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] sm:w-[380px]">
-                      {(
-                        [
-                          { id: 'ai', label: 'AI文章', icon: Sparkles },
-                          { id: 'manual', label: '手入力', icon: Edit3 },
-                          { id: 'file', label: '書類読込', icon: FileUp },
-                        ] as const
-                      ).map((m) => {
-                        const Icon = m.icon;
-                        const active = entryWorkspaceMode === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => {
-                              playFeedback('tap');
-                              setEntryWorkspaceMode(m.id);
-                            }}
-                            className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs border border-[var(--app-border)]'
-                                : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
-                            }`}
-                          >
-                            <Icon className="w-4 h-4 shrink-0" />
-                            <span>{m.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Mode 1: AI Text Entry */}
-                  {entryWorkspaceMode === 'ai' && (
-                    <form onSubmit={handleAiSuggest} className="flex flex-col gap-5">
-                      <div className="space-y-2">
-                        <label className="text-sm font-semibold text-[var(--app-text)] block">
-                          取引メモを入力（日付・金額・内容を含めると高精度）
-                        </label>
-                        <textarea
-                          placeholder="例：2026年6月18日、ファミリーマートで仕事用のコピー用紙を購入して、現金から350円を支払いました。"
-                          className="w-full h-32 px-4 py-3.5 rounded-2xl app-input resize-none leading-relaxed"
-                          value={prompt}
-                          onChange={(e) => setPrompt(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        {SAMPLE_PROMPTS.map((sample, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => {
-                              playFeedback('tap');
-                              setPrompt(sample.text);
-                            }}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)] border border-[var(--app-border)] text-xs font-semibold text-[var(--app-text-secondary)] tap-scale cursor-pointer"
-                          >
-                            {sample.title}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div>
-                        <button
-                          type="submit"
-                          disabled={isAiLoading || !prompt.trim()}
-                          className="w-full sm:w-auto sm:min-w-[260px] min-h-[50px] px-7 rounded-2xl bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45 tap-scale cursor-pointer"
-                        >
-                          {isAiLoading ? (
-                            <>
-                              <RefreshCw className="w-4 h-4 animate-spin" />
-                              <span>AI解析中...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Sparkles className="w-4 h-4" />
-                              <span>文章から複式仕訳を作成</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  {/* Mode 2: Manual Form */}
-                  {entryWorkspaceMode === 'manual' && (
-                    <form onSubmit={handleFullManualSubmit} className="space-y-5 max-w-2xl">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-[var(--app-text-secondary)]">取引日付</label>
-                          <input
-                            type="date"
-                            required
-                            value={manualDate}
-                            onChange={(e) => setManualDate(e.target.value)}
-                            className="w-full h-[48px] px-4 rounded-xl app-input font-mono tabular-nums font-semibold"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-[var(--app-text-secondary)]">金額 (円)</label>
-                          <input
-                            type="number"
-                            required
-                            min="1"
-                            inputMode="numeric"
-                            placeholder="例: 3500"
-                            value={manualDebitAmount}
-                            onChange={(e) => setManualDebitAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                            className="w-full h-[48px] px-4 rounded-xl app-input font-mono tabular-nums text-lg font-bold"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-[var(--app-text-secondary)]">借方科目</label>
-                          <select
-                            value={manualDebit}
-                            onChange={(e) => setManualDebit(e.target.value)}
-                            className="w-full h-[48px] px-3.5 rounded-xl app-input font-semibold"
-                          >
-                            <optgroup label="経費の部">{expenseGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="資産の部">{assetsGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="純資産">{equityGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="負債の部">{liabilitiesGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="売上・収入">{revenueGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                          </select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-semibold text-[var(--app-text-secondary)]">貸方科目</label>
-                          <select
-                            value={manualCredit}
-                            onChange={(e) => setManualCredit(e.target.value)}
-                            className="w-full h-[48px] px-3.5 rounded-xl app-input font-semibold"
-                          >
-                            <optgroup label="資産の部">{assetsGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="売上・収入">{revenueGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="純資産">{equityGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="負債の部">{liabilitiesGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                            <optgroup label="経費の部">{expenseGroup.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-semibold text-[var(--app-text-secondary)]">摘要・メモ</label>
-                        <input
-                          type="text"
-                          placeholder="例：文具購入、カフェ打合せ代、デザイン売上など"
-                          value={manualDescription}
-                          onChange={(e) => setManualDescription(e.target.value)}
-                          className="w-full h-[48px] px-4 rounded-xl app-input"
-                        />
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-[var(--app-text-muted)] mr-1">消費税：</span>
-                        {(
-                          [
-                            { id: 'none', label: '税込（標準）' },
-                            { id: '10', label: '税抜10%（2行記帳）' },
-                            { id: '8', label: '税抜8%（2行記帳）' },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setManualTaxMode(opt.id)}
-                            className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
-                              manualTaxMode === opt.id
-                                ? 'bg-[var(--app-accent)] text-[var(--app-accent-text)] border-[var(--app-accent)]'
-                                : 'bg-[var(--app-surface-subtle)] text-[var(--app-text-secondary)] border-[var(--app-border)]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <button
-                        type="submit"
-                        className="w-full sm:w-auto sm:min-w-[240px] min-h-[50px] px-7 rounded-2xl bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-sm tap-scale cursor-pointer"
-                      >
-                        仕訳を登録する
-                      </button>
-                    </form>
-                  )}
-
-                  {/* Mode 3: File Upload */}
-                  {entryWorkspaceMode === 'file' && (
-                    <div className="space-y-3">
-                      <div
-                        onClick={() => {
-                          playFeedback('tap');
-                          documentFileInputRef.current?.click();
-                        }}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setIsDragging(true);
-                        }}
-                        onDragLeave={() => setIsDragging(false)}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          setIsDragging(false);
-                          const f = e.dataTransfer.files?.[0];
-                          if (f) processUploadedFile(f);
-                        }}
-                        className={`min-h-[240px] p-8 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center text-center gap-3.5 cursor-pointer transition-colors ${
-                          isDragging
-                            ? 'border-[var(--app-accent)] bg-[var(--app-surface-muted)]'
-                            : 'border-[var(--app-border-strong)] bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)]'
-                        }`}
-                      >
-                        {isFileLoading ? (
-                          <>
-                            <RefreshCw className="w-7 h-7 text-[var(--app-accent)] animate-spin" />
-                            <p className="text-sm font-bold text-[var(--app-text)]">「{parsedFileName}」をAI解析中...</p>
-                          </>
-                        ) : (
-                          <>
-                            <div className="w-14 h-14 rounded-2xl bg-[var(--app-surface)] border border-[var(--app-border)] flex items-center justify-center text-[var(--app-accent)]">
-                              <FileUp className="w-6 h-6" />
-                            </div>
-                            <div>
-                              <p className="text-base font-bold text-[var(--app-text)]">
-                                クリックして選択、またはドラッグ＆ドロップ
-                              </p>
-                              <p className="text-xs text-[var(--app-text-muted)] mt-1">
-                                請求書PDF · 領収書写真 (.png / .jpg) · Excel (.xlsx) · CSV
-                              </p>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                      {fileParseError && (
-                        <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--app-clay)' }}>
-                          <AlertCircle className="w-4 h-4 shrink-0" />
-                          <span>{fileParseError}</span>
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* AI Loading / Result Panel */}
-                {isAiLoading && (
-                  <div className="app-card rounded-2xl p-8 text-center flex flex-col items-center gap-4">
-                    <RefreshCw className="w-7 h-7 text-[var(--app-accent)] animate-spin" />
-                    <p className="text-sm font-bold text-[var(--app-text)]">複式仕訳を解析・作成しています...</p>
-                    <p className="text-xs text-[var(--app-text-secondary)] max-w-lg bg-[var(--app-surface-subtle)] border border-[var(--app-border)] px-4 py-3 rounded-xl">
-                      {AI_TAX_TIPS[loadingTipIndex]}
-                    </p>
-                  </div>
-                )}
-
-                {aiError && !isAiLoading && (
-                  <div
-                    className="p-4 rounded-2xl border text-sm flex items-start gap-2.5"
-                    style={{ backgroundColor: 'var(--app-clay-bg)', borderColor: 'var(--app-clay-border)', color: 'var(--app-clay)' }}
-                  >
-                    <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                    <span>{aiError}</span>
-                  </div>
-                )}
-
-                {aiSuggestion && !isAiLoading && (
-                  <div className="app-card rounded-2xl overflow-hidden">
-                    <div className="bg-[var(--app-accent)] text-[var(--app-accent-text)] px-6 py-4 flex items-center justify-between gap-2">
-                      <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
-                        <CheckCircle className="w-4 h-4" />
-                        <span>AI仕訳提案（内容を確認・編集して登録）</span>
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => setAiSuggestion(null)}
-                        className="text-xs opacity-80 hover:opacity-100 cursor-pointer"
-                      >
-                        破棄
-                      </button>
-                    </div>
-                    <div className="p-6 space-y-5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                          <label className="text-xs font-semibold text-[var(--app-text-muted)]">取引日付</label>
-                          <input
-                            type="date"
-                            value={aiSuggestion.date}
-                            onChange={(e) => setAiSuggestion({ ...aiSuggestion, date: e.target.value })}
-                            className="w-full h-[46px] px-3.5 rounded-xl app-input font-mono tabular-nums font-semibold"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-xs font-semibold text-[var(--app-text-muted)]">金額 (円)</label>
-                          <input
-                            type="number"
-                            value={aiSuggestion.amount || ''}
-                            onChange={(e) => setAiSuggestion({ ...aiSuggestion, amount: Number(e.target.value) || 0 })}
-                            className="w-full h-[46px] px-3.5 rounded-xl app-input font-mono tabular-nums text-lg font-bold"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-xs font-semibold text-[var(--app-text-muted)]">借方科目</label>
-                          <select
-                            value={aiSuggestion.debitAccount}
-                            onChange={(e) => setAiSuggestion({ ...aiSuggestion, debitAccount: e.target.value })}
-                            className="w-full h-[46px] px-3.5 rounded-xl app-input font-semibold"
-                          >
-                            {ACCOUNT_LIST.map((acc) => (
-                              <option key={acc.name} value={acc.name}>
-                                {acc.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-xs font-semibold text-[var(--app-text-muted)]">貸方科目</label>
-                          <select
-                            value={aiSuggestion.creditAccount}
-                            onChange={(e) => setAiSuggestion({ ...aiSuggestion, creditAccount: e.target.value })}
-                            className="w-full h-[46px] px-3.5 rounded-xl app-input font-semibold"
-                          >
-                            {ACCOUNT_LIST.map((acc) => (
-                              <option key={acc.name} value={acc.name}>
-                                {acc.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-semibold text-[var(--app-text-muted)]">摘要</label>
-                        <input
-                          type="text"
-                          value={aiSuggestion.description}
-                          onChange={(e) => setAiSuggestion({ ...aiSuggestion, description: e.target.value })}
-                          className="w-full h-[46px] px-3.5 rounded-xl app-input"
-                        />
-                      </div>
-
-                      {/* Safe Tax Options (never drops tax amount from cash/bank) */}
-                      <div className="bg-[var(--app-surface-subtle)] border border-[var(--app-border)] rounded-2xl p-4 space-y-2.5">
-                        <span className="text-xs font-bold text-[var(--app-text)] flex items-center gap-1.5">
-                          <Percent className="w-3.5 h-3.5" style={{ color: 'var(--app-ochre)' }} />
-                          <span>消費税オプション（残高ズレ防止）</span>
-                        </span>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const total = aiSuggestion.amount;
-                              if (total <= 0) return;
-                              const base = Math.floor(total / 1.1);
-                              const tax = total - base;
-                              const clean = aiSuggestion.description.replace(/（内消費税.*?）/g, '').trim();
-                              setAiSuggestion({
-                                ...aiSuggestion,
-                                description: `${clean}（内消費税 ¥${tax.toLocaleString()} [10%]・税込経理）`,
-                              });
-                              showToast('税込金額を保ったまま内消費税(10%)メモを追記しました。', 'info');
-                            }}
-                            className="min-h-[38px] px-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-semibold text-[var(--app-text-secondary)] cursor-pointer"
-                          >
-                            税込メモ追記 (10%)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const total = aiSuggestion.amount;
-                              const base = Math.floor(total / 1.1);
-                              const tax = total - base;
-                              if (base <= 0 || tax <= 0) return;
-                              const clean = aiSuggestion.description.replace(/（内消費税.*?）/g, '').trim();
-                              registerJournalEntry(aiSuggestion.date, aiSuggestion.debitAccount, base, aiSuggestion.creditAccount, base, `${clean}（本体額）`, aiSuggestion.explanation, true);
-                              registerJournalEntry(aiSuggestion.date, '仮払消費税', tax, aiSuggestion.creditAccount, tax, `${clean}（仮払消費税 10%）`, '税抜経理の仮払消費税（流動資産）', true);
-                              setAiSuggestion(null);
-                              setPrompt('');
-                            }}
-                            className="min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                            style={{ backgroundColor: 'var(--app-sage-bg)', borderColor: 'var(--app-sage-border)', color: 'var(--app-sage)' }}
-                          >
-                            <Layers className="w-3.5 h-3.5" />
-                            <span>税抜10%で2行記帳（本体＋仮払消費税）</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const total = aiSuggestion.amount;
-                              const base = Math.floor(total / 1.08);
-                              const tax = total - base;
-                              if (base <= 0 || tax <= 0) return;
-                              const clean = aiSuggestion.description.replace(/（内消費税.*?）/g, '').trim();
-                              registerJournalEntry(aiSuggestion.date, aiSuggestion.debitAccount, base, aiSuggestion.creditAccount, base, `${clean}（本体額）`, aiSuggestion.explanation, true);
-                              registerJournalEntry(aiSuggestion.date, '仮払消費税', tax, aiSuggestion.creditAccount, tax, `${clean}（仮払消費税 8%）`, '税抜経理の仮払消費税（流動資産）', true);
-                              setAiSuggestion(null);
-                              setPrompt('');
-                            }}
-                            className="min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                            style={{ backgroundColor: 'var(--app-ochre-bg)', borderColor: 'var(--app-ochre-border)', color: 'var(--app-ochre)' }}
-                          >
-                            <Layers className="w-3.5 h-3.5" />
-                            <span>税抜8%で2行記帳</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const ok = registerJournalEntry(
-                              aiSuggestion.date,
-                              aiSuggestion.debitAccount,
-                              aiSuggestion.amount,
-                              aiSuggestion.creditAccount,
-                              aiSuggestion.amount,
-                              aiSuggestion.description,
-                              aiSuggestion.explanation,
-                              true
-                            );
-                            if (ok) {
-                              setAiSuggestion(null);
-                              setPrompt('');
-                            }
-                          }}
-                          className="flex-1 min-h-[50px] px-5 rounded-2xl bg-[var(--app-sage)] text-white font-bold text-sm inline-flex items-center justify-center gap-2 tap-scale cursor-pointer"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>この仕訳を帳簿に登録する</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAiSuggestion(null)}
-                          className="min-h-[50px] px-5 rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-clay)] font-semibold text-sm inline-flex items-center justify-center gap-1.5 tap-scale cursor-pointer"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          <span>破棄</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </motion.div>
-            )}
           </AnimatePresence>
         </main>
 
@@ -3293,7 +2675,7 @@ export default function App() {
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs" style={{ color: 'var(--app-footer-muted)' }}>
-              <span>© 2026 Soloa. 青色申告（最大65万円控除）・白色申告対応 複式簿記アプリ</span>
+              <span>© 2026 KAKUTEI. 青色申告（最大65万円控除）・白色申告対応 複式簿記アプリ</span>
               <div className="flex flex-wrap items-center gap-3">
                 <button type="button" onClick={() => { setLegalModalTab('terms'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer">
                   利用規約
@@ -3311,23 +2693,23 @@ export default function App() {
           </div>
         </footer>
 
-        {/* Desktop Persistent Bottom-Right "+" Floating Button (opens QuickEntrySheet) */}
+        {/* Desktop Unified Persistent Bottom-Right "＋記帳する" Button (opens QuickEntrySheet) */}
         <button
           type="button"
           onClick={() => openQuickSheet('manual')}
           className="hidden md:inline-flex fixed bottom-6 right-6 z-40 h-14 px-6 rounded-full bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-sm items-center gap-2 shadow-xl tap-scale cursor-pointer print:hidden"
-          aria-label="新しい仕訳を記帳"
+          aria-label="新しい仕訳を記帳する"
         >
           <Plus className="w-5 h-5" strokeWidth={2.5} />
           <span>記帳する</span>
         </button>
 
-        {/* Mobile Bottom Navigation Bar with Persistent Center Elevated "+" Button (360px-400px thumb-optimized!) */}
+        {/* Mobile Bottom Navigation Bar: Balanced 5-slot symmetry with unified center "＋記帳する" button */}
         <nav
           aria-label="メインナビゲーション"
           className="md:hidden fixed bottom-0 inset-x-0 z-40 pb-safe app-header-glass border-t print:hidden"
         >
-          <div className="grid grid-cols-5 items-center h-[66px] max-w-lg mx-auto px-2">
+          <div className="grid grid-cols-5 items-end h-[68px] max-w-lg mx-auto px-1.5 pb-1.5">
             {/* Left 2 Tabs */}
             {(
               [
@@ -3347,7 +2729,7 @@ export default function App() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer ${
+                  className={`min-h-[50px] flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer ${
                     isActive ? 'text-[var(--app-text)] font-bold' : 'text-[var(--app-text-muted)] font-medium'
                   }`}
                 >
@@ -3357,15 +2739,20 @@ export default function App() {
               );
             })}
 
-            {/* Center Persistent Elevated "+" Button -> Opens Bottom-Sheet QuickEntrySheet */}
-            <div className="flex justify-center -mt-5">
+            {/* Center Persistent Elevated "＋記帳する" Button */}
+            <div className="flex flex-col items-center justify-end -mt-6">
               <button
                 type="button"
                 onClick={() => openQuickSheet('manual')}
                 aria-label="仕訳を記帳する"
-                className="w-14 h-14 rounded-full bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] flex items-center justify-center shadow-lg border-4 border-[var(--app-bg)] tap-scale cursor-pointer"
+                className="flex flex-col items-center gap-1 tap-scale cursor-pointer group"
               >
-                <Plus className="w-7 h-7" strokeWidth={2.5} />
+                <span className="w-13 h-13 rounded-full bg-[var(--app-accent)] group-hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] flex items-center justify-center shadow-lg border-4 border-[var(--app-bg)]">
+                  <Plus className="w-6 h-6" strokeWidth={2.6} />
+                </span>
+                <span className="text-[11px] font-bold text-[var(--app-text)] leading-none whitespace-nowrap">
+                  記帳する
+                </span>
               </button>
             </div>
 
@@ -3388,7 +2775,7 @@ export default function App() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer ${
+                  className={`min-h-[50px] flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer ${
                     isActive ? 'text-[var(--app-text)] font-bold' : 'text-[var(--app-text-muted)] font-medium'
                   }`}
                 >
@@ -3559,11 +2946,4 @@ const SAMPLE_PROMPTS = [
     title: '打ち合わせ交通費',
     text: '客先打ち合わせの往復電車賃1,180円を現金で支払いました。',
   },
-];
-
-const AI_TAX_TIPS = [
-  '青色申告の65万円特別控除には「複式簿記での記帳」「貸借対照表・損益計算書の添付」「e-Taxによる電子申告」が必要です。',
-  '個人のお財布から事業経費を払った場合は、貸方を「事業主借」にすると事業用現金と混ざらず正確に記帳できます。',
-  '自宅兼事務所の家賃や光熱費は、年末に事業使用割合分を残し、プライベート分を「事業主貸 / 地代家賃」等で家事按分します。',
-  'クレジットカードで経費を払った場合、利用日に「経費 / 未払金」、引落日に「未払金 / 普通預金」と記帳します。',
 ];

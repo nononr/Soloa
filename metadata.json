@@ -1,6 +1,6 @@
 {
-  "name": "Soloa ソロア｜ AIでかんたん帳簿管理",
-  "description": "個人事業主・フリーランスの確定申告（青色申告・白色申告）に対応した、複式簿記の自動仕訳・帳簿出力・AI確定申告アシスタントアプリ。",
+  "name": "KAKUTEI｜AIでかんたん青色申告・複式簿記",
+  "description": "個人事業主・フリーランスの確定申告（青色申告・白色申告）に対応した、複式簿記の自動仕訳・帳簿出力・AI確定申告アプリ『KAKUTEI』。",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -50,7 +50,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
                   ? '差額 0円（完全一致）'
                   : `不一致あり（差額 ¥${bsReport.balanceDiff.toLocaleString()}）`}
               </p>
-              <p>・ 作成ツール: Soloa（ソロア）青色申告対応 複式簿記アプリ</p>
+              <p>・ 作成ツール: KAKUTEI 青色申告対応 複式簿記アプリ</p>
             </div>
           </div>
         </div>
@@ -233,7 +233,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
       </section>
 
       <p className="text-[10px] text-slate-500 text-center pt-4 border-t border-slate-300">
-        ※ 本帳簿は Soloa により複式簿記の原則に基づき自動集計された記録です。確定申告提出前に内容をご確認ください。
+        ※ 本帳簿は KAKUTEI により複式簿記の原則に基づき自動集計された記録です。確定申告提出前に内容をご確認ください。
       </p>
     </div>
   );

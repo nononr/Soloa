@@ -399,7 +399,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 </div>
                 <div>
                   <h2 className="text-base sm:text-lg font-bold tracking-tight text-[var(--app-text)]">
-                    {editingEntry ? '仕訳を編集' : 'かんたん記帳'}
+                    {editingEntry ? '仕訳を編集' : '記帳する'}
                   </h2>
                   <p className="text-xs text-[var(--app-text-muted)]">
                     {editingEntry ? '日付・金額・科目・摘要を修正できます' : '手入力・AI文章・領収書読込を切り替え'}

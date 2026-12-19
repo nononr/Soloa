@@ -171,7 +171,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             {/* シートヘッダー */}
             <div className="flex items-center justify-between px-4 pb-3 border-b border-[var(--app-border)] shrink-0">
               <h2 className="text-lg font-bold tracking-tight text-[var(--app-text)]">
-                設定・メニュー
+                KAKUTEI 設定・メニュー
               </h2>
               <button
                 type="button"
@@ -243,7 +243,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   {/* 音量スライダー */}
                   <div className={`px-4 py-3.5 transition-opacity ${settings.soundEnabled ? 'opacity-100' : 'opacity-45'}`}>
                     <div className="flex items-center justify-between mb-2">
-                      <label htmlFor="soloa-volume-slider" className="text-sm font-medium text-[var(--app-text-secondary)]">
+                      <label htmlFor="kakutei-volume-slider" className="text-sm font-medium text-[var(--app-text-secondary)]">
                         音量
                       </label>
                       <div className="flex items-center gap-2">
@@ -262,7 +262,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                     </div>
                     <div className="min-h-[44px] flex items-center">
                       <input
-                        id="soloa-volume-slider"
+                        id="kakutei-volume-slider"
                         type="range"
                         min={0}
                         max={100}
@@ -276,7 +276,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                         onPointerUp={() => {
                           if (settings.soundEnabled) playFeedback('tap', settings.soundVolume);
                         }}
-                        className="w-full soloa-slider disabled:cursor-not-allowed"
+                        className="w-full kakutei-slider disabled:cursor-not-allowed"
                       />
                     </div>
                   </div>

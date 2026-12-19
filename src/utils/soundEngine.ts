@@ -12,7 +12,8 @@ export type SoundEffectType =
   | 'delete'
   | 'restore';
 
-const SETTINGS_STORAGE_KEY = 'soloa_user_settings_v1';
+const SETTINGS_STORAGE_KEY = 'kakutei_user_settings_v1';
+const LEGACY_SETTINGS_STORAGE_KEY = 'soloa_user_settings_v1';
 
 let audioCtx: AudioContext | null = null;
 let currentSettings: UserSettings = { ...DEFAULT_USER_SETTINGS };
@@ -21,7 +22,9 @@ let unlockAttached = false;
 /** localStorage から設定を読み込み */
 export function loadUserSettings(): UserSettings {
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(SETTINGS_STORAGE_KEY) ||
+      localStorage.getItem(LEGACY_SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_USER_SETTINGS };
     const parsed = JSON.parse(raw);
     const merged: UserSettings = {
