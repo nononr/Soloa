@@ -43,6 +43,13 @@ export function loadUserSettings(): UserSettings {
         parsed.theme === 'dark'
           ? parsed.theme
           : DEFAULT_USER_SETTINGS.theme,
+      language:
+        parsed.language === 'ja' ||
+        parsed.language === 'en' ||
+        parsed.language === 'ko' ||
+        parsed.language === 'zh'
+          ? parsed.language
+          : DEFAULT_USER_SETTINGS.language,
     };
     currentSettings = merged;
     return merged;

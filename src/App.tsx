@@ -31,6 +31,8 @@ import {
   RotateCcw,
   SlidersHorizontal,
   X,
+  Globe,
+  Check,
   FileSpreadsheet as ExcelIcon,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -56,8 +58,26 @@ import { FileReviewModal, ParsedFileEntryDraft } from './components/FileReviewMo
 import { PrintableReport } from './components/PrintableReport';
 import { LegalModal, AoShiroModal } from './components/LegalModals';
 import { KakuteiLogo } from './components/KakuteiLogo';
+import { LANGUAGE_OPTIONS, LanguageProvider, useI18n } from './i18n/translations';
 
 export default function App() {
+  const [userSettings, setUserSettings] = useState<UserSettings>(() => loadUserSettings());
+
+  return (
+    <LanguageProvider language={userSettings.language}>
+      <AppContent userSettings={userSettings} setUserSettings={setUserSettings} />
+    </LanguageProvider>
+  );
+}
+
+interface AppContentProps {
+  userSettings: UserSettings;
+  setUserSettings: React.Dispatch<React.SetStateAction<UserSettings>>;
+}
+
+function AppContent({ userSettings, setUserSettings }: AppContentProps) {
+  const { lang, t, accountName, accountDesc } = useI18n();
+
   // --- STATE ---
   const [entries, setEntries] = useState<JournalEntry[]>(() => {
     const saved = localStorage.getItem('aoiro_journal_entries');
@@ -95,10 +115,11 @@ export default function App() {
     ];
   });
 
-  const [userSettings, setUserSettings] = useState<UserSettings>(() => loadUserSettings());
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showTrashSheet, setShowTrashSheet] = useState(false);
   const [showContactSheet, setShowContactSheet] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement>(null);
 
   // Quick Entry Bottom Sheet state (Plan B integration + Edit support)
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
@@ -216,6 +237,24 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const documentFileInputRef = useRef<HTMLInputElement>(null);
 
+  const localizeBsTag = (tag?: string): string | undefined => {
+    if (!tag) return undefined;
+    switch (tag) {
+      case '個人生活費等への引出':
+        return t.bsTagDrawings;
+      case '負債':
+        return t.bsTagLiability;
+      case '個人資金の預入':
+        return t.bsTagContribution;
+      case '期首資本':
+        return t.bsTagOpeningCapital;
+      case 'P/Lより転記':
+        return t.bsTagFromPl;
+      default:
+        return tag;
+    }
+  };
+
   // --- EFFECTS ---
   useEffect(() => initAudioUnlock(), []);
 
@@ -223,12 +262,35 @@ export default function App() {
     saveUserSettings(userSettings);
     const root = document.documentElement;
     root.setAttribute('data-theme', userSettings.theme);
+    root.lang = userSettings.language;
     if (userSettings.theme === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
   }, [userSettings]);
+
+  useEffect(() => {
+    document.title = t.documentTitle;
+  }, [t.documentTitle]);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLangMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [langMenuOpen]);
 
   useEffect(() => {
     if (!undoToast) return;
@@ -277,7 +339,15 @@ export default function App() {
 
   const handleYearEndClosing = (fromYear: string) => {
     if (fromYear === 'all') {
-      showToast('繰越処理を行う対象年度を個別選択（例: 2026年度）してください。', 'error');
+      const msg =
+        lang === 'en'
+          ? 'Please select a specific fiscal year (e.g. FY 2026) to carry forward.'
+          : lang === 'ko'
+            ? '이월 처리를 진행할 특정 회계연도(예: 2026년도)를 선택해 주세요.'
+            : lang === 'zh'
+              ? '请先选择具体的会计年度（例如 2026年度）再执行结转。'
+              : '繰越処理を行う対象年度を個別選択（例: 2026年度）してください。';
+      showToast(msg, 'error');
       return;
     }
 
@@ -286,7 +356,15 @@ export default function App() {
     const fromYearEntries = activeEntries.filter((e) => e.date.startsWith(fromYear));
 
     if (fromYearEntries.length === 0) {
-      showToast(`${fromYear}年度の仕訳データが存在しません。`, 'error');
+      const msg =
+        lang === 'en'
+          ? `No journal entries found for FY ${fromYear}.`
+          : lang === 'ko'
+            ? `${fromYear}년도의 분개 데이터가 없습니다.`
+            : lang === 'zh'
+              ? `未找到 ${fromYear} 年度的分录数据。`
+              : `${fromYear}年度の仕訳データが存在しません。`;
+      showToast(msg, 'error');
       return;
     }
 
@@ -294,7 +372,15 @@ export default function App() {
       generateYearEndClosingEntries(fromYearEntries, fromYear, nextYearStr);
 
     if (newOpeningEntries.length === 0) {
-      showToast(`${fromYear}年度末の繰越対象残高（資産・負債）は0円でした。`, 'info');
+      const msg =
+        lang === 'en'
+          ? `Ending asset and liability balances for FY ${fromYear} were ¥0.`
+          : lang === 'ko'
+            ? `${fromYear}년도 말 이월 대상 잔액(자산·부채)이 0엔입니다.`
+            : lang === 'zh'
+              ? `${fromYear} 年度末可结转的资产与负债余额为 0 日元。`
+              : `${fromYear}年度末の繰越対象残高（資産・負債）は0円でした。`;
+      showToast(msg, 'info');
       return;
     }
 
@@ -305,10 +391,15 @@ export default function App() {
 
     setSelectedFiscalYear(nextYearStr);
     setSelectedMonth('all');
-    showToast(
-      `${fromYear}年度の全資産(¥${assetTotal.toLocaleString()})・全負債(¥${liabilityTotal.toLocaleString()})を繰り越し、${nextYearStr}年度の期首元入金 ¥${nextOpeningCapital.toLocaleString()} を登録しました。`,
-      'success'
-    );
+    const msg =
+      lang === 'en'
+        ? `Carried forward FY ${fromYear} assets (¥${assetTotal.toLocaleString()}) & liabilities (¥${liabilityTotal.toLocaleString()}) → FY ${nextYearStr} Opening Capital ¥${nextOpeningCapital.toLocaleString()}.`
+        : lang === 'ko'
+          ? `${fromYear}년도 자산(¥${assetTotal.toLocaleString()})·부채(¥${liabilityTotal.toLocaleString()})를 이월하여 ${nextYearStr}년도 기초자본금 ¥${nextOpeningCapital.toLocaleString()}을 등록했습니다.`
+          : lang === 'zh'
+            ? `已结转 ${fromYear} 年度全部资产(¥${assetTotal.toLocaleString()})与负债(¥${liabilityTotal.toLocaleString()})，生成 ${nextYearStr} 年度期初资本 ¥${nextOpeningCapital.toLocaleString()}。`
+            : `${fromYear}年度の全資産(¥${assetTotal.toLocaleString()})・全負債(¥${liabilityTotal.toLocaleString()})を繰り越し、${nextYearStr}年度の期首元入金 ¥${nextOpeningCapital.toLocaleString()} を登録しました。`;
+    showToast(msg, 'success');
   };
 
   const handleUndoYearEndClosing = (targetYear?: string) => {
@@ -318,7 +409,15 @@ export default function App() {
       carriedOverYears[0];
 
     if (!yearToRemove) {
-      showToast('取り消せる繰越データはありません。', 'info');
+      const msg =
+        lang === 'en'
+          ? 'No carry-forward entries to undo.'
+          : lang === 'ko'
+            ? '취소할 이월 데이터가 없습니다.'
+            : lang === 'zh'
+              ? '没有可撤销的结转数据。'
+              : '取り消せる繰越データはありません。';
+      showToast(msg, 'info');
       return;
     }
 
@@ -327,12 +426,28 @@ export default function App() {
     setSelectedFiscalYear(prevYearStr);
     setSelectedMonth('all');
     playFeedback('restore');
-    showToast(`${yearToRemove}年度の繰越を取り消し、${prevYearStr}年度に戻しました。`, 'success');
+    const msg =
+      lang === 'en'
+        ? `Undid FY ${yearToRemove} carry-forward and switched back to FY ${prevYearStr}.`
+        : lang === 'ko'
+          ? `${yearToRemove}년도 이월을 취소하고 ${prevYearStr}년도로 돌아갔습니다.`
+          : lang === 'zh'
+            ? `已撤销 ${yearToRemove} 年度结转并返回 ${prevYearStr} 年度。`
+            : `${yearToRemove}年度の繰越を取り消し、${prevYearStr}年度に戻しました。`;
+    showToast(msg, 'success');
   };
 
   const handleUndoAllCarryForward = () => {
     if (carriedOverYears.length === 0) {
-      showToast('取り消せる繰越データはありません。', 'info');
+      const msg =
+        lang === 'en'
+          ? 'No carry-forward entries to undo.'
+          : lang === 'ko'
+            ? '취소할 이월 데이터가 없습니다.'
+            : lang === 'zh'
+              ? '没有可撤销的结转数据。'
+              : '取り消せる繰越データはありません。';
+      showToast(msg, 'info');
       return;
     }
     const earliestCarried = carriedOverYears[carriedOverYears.length - 1];
@@ -345,7 +460,15 @@ export default function App() {
     setSelectedFiscalYear(baseYearStr);
     setSelectedMonth('all');
     playFeedback('restore');
-    showToast(`繰越処理をすべて取り消し、${baseYearStr}年度に戻しました。`, 'success');
+    const msg =
+      lang === 'en'
+        ? `Undid all carry-forwards and returned to FY ${baseYearStr}.`
+        : lang === 'ko'
+          ? `모든 이월 처리를 취소하고 ${baseYearStr}년도로 돌아갔습니다.`
+          : lang === 'zh'
+            ? `已撤销全部年度结转并返回 ${baseYearStr} 年度。`
+            : `繰越処理をすべて取り消し、${baseYearStr}年度に戻しました。`;
+    showToast(msg, 'success');
   };
 
   // --- CRUD HANDLERS ---
@@ -360,15 +483,39 @@ export default function App() {
     isAi: boolean = false
   ): boolean => {
     if (!debitAccount || !creditAccount) {
-      showToast('勘定科目を正しく選択してください。', 'error');
+      const msg =
+        lang === 'en'
+          ? 'Please select valid debit and credit accounts.'
+          : lang === 'ko'
+            ? '차변과 대변 계정과목을 올바르게 선택해 주세요.'
+            : lang === 'zh'
+              ? '请正确选择借方与贷方科目。'
+              : '勘定科目を正しく選択してください。';
+      showToast(msg, 'error');
       return false;
     }
     if (debitAmount <= 0 || creditAmount <= 0) {
-      showToast('金額には1円以上の数値を指定してください。', 'error');
+      const msg =
+        lang === 'en'
+          ? 'Please enter an amount of at least ¥1.'
+          : lang === 'ko'
+            ? '금액은 1엔 이상으로 입력해 주세요.'
+            : lang === 'zh'
+              ? '请输入不少于 1 日元的金额。'
+              : '金額には1円以上の数値を指定してください。';
+      showToast(msg, 'error');
       return false;
     }
     if (debitAmount !== creditAmount) {
-      showToast('借方・貸方の金額が不一致です。複式簿記では金額が一致する必要があります。', 'error');
+      const msg =
+        lang === 'en'
+          ? 'Debit and credit amounts must match in double-entry bookkeeping.'
+          : lang === 'ko'
+            ? '복식부기에서는 차변과 대변 금액이 반드시 일치해야 합니다.'
+            : lang === 'zh'
+              ? '复式记账中借方与贷方金额必须一致。'
+              : '借方・貸方の金額が不一致です。複式簿記では金額が一致する必要があります。';
+      showToast(msg, 'error');
       return false;
     }
 
@@ -379,23 +526,31 @@ export default function App() {
       debitAmount,
       creditAccount,
       creditAmount,
-      description: description.trim() || `${debitAccount}支払分`,
+      description: description.trim() || `${accountName(debitAccount)}`,
       explanation,
       isAiGenerated: isAi,
     };
 
     setEntries((prev) => [newEntry, ...prev]);
-    showToast('仕訳を帳簿に登録しました！', 'success');
+    showToast(t.toastRegistered, 'success');
     return true;
   };
 
   const handleUpdateEntry = (updated: JournalEntry) => {
     if (updated.debitAmount <= 0 || updated.debitAmount !== updated.creditAmount) {
-      showToast('借方・貸方の金額が正しく一致していません。', 'error');
+      const msg =
+        lang === 'en'
+          ? 'Debit and credit amounts must match and be greater than ¥0.'
+          : lang === 'ko'
+            ? '차변과 대변 금액이 올바르게 일치하지 않습니다.'
+            : lang === 'zh'
+              ? '借方与贷方金额不一致或无效。'
+              : '借方・貸方の金額が正しく一致していません。';
+      showToast(msg, 'error');
       return;
     }
     setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-    showToast('仕訳を更新しました。', 'success');
+    showToast(t.toastUpdated, 'success');
   };
 
   const handleDeleteEntry = (id: string) => {
@@ -404,7 +559,7 @@ export default function App() {
     const nowIso = new Date().toISOString();
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, deletedAt: nowIso } : e)));
     playFeedback('delete');
-    setUndoToast({ id, kind: 'entry', label: target.description || '仕訳データ' });
+    setUndoToast({ id, kind: 'entry', label: target.description || t.navJournal });
   };
 
   const handleDeleteDoc = (id: string) => {
@@ -426,7 +581,7 @@ export default function App() {
       })
     );
     playFeedback('restore');
-    setToast({ message: '仕訳をゴミ箱から復元しました。', type: 'info' });
+    setToast({ message: t.toastRestoredEntry, type: 'info' });
   };
 
   const handleRestoreDoc = (id: string) => {
@@ -439,26 +594,26 @@ export default function App() {
       })
     );
     playFeedback('restore');
-    setToast({ message: '証憑書類をゴミ箱から復元しました。', type: 'info' });
+    setToast({ message: t.toastRestoredDoc, type: 'info' });
   };
 
   const handlePermanentDeleteEntry = (id: string) => {
     setEntries((prev) => prev.filter((e) => e.id !== id));
     playFeedback('delete');
-    setToast({ message: '仕訳を完全に削除しました。', type: 'info' });
+    setToast({ message: t.toastPermDelEntry, type: 'info' });
   };
 
   const handlePermanentDeleteDoc = (id: string) => {
     setStoredDocs((prev) => prev.filter((d) => d.id !== id));
     playFeedback('delete');
-    setToast({ message: '証憑書類を完全に削除しました。', type: 'info' });
+    setToast({ message: t.toastPermDelDoc, type: 'info' });
   };
 
   const handleEmptyTrash = () => {
     setEntries((prev) => prev.filter((e) => !e.deletedAt));
     setStoredDocs((prev) => prev.filter((d) => !d.deletedAt));
     playFeedback('delete');
-    setToast({ message: 'ゴミ箱を空にしました。', type: 'info' });
+    setToast({ message: t.toastTrashEmptied, type: 'info' });
   };
 
   const handleUndoDelete = () => {
@@ -472,8 +627,16 @@ export default function App() {
   const processUploadedFile = async (file: File) => {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) {
-      setFileParseError('ファイルサイズが大きすぎます（最大25MBまで対応）。');
-      showToast('25MB超のファイルは読み込めません。', 'error');
+      const errMsg =
+        lang === 'en'
+          ? 'File is too large (max 25MB).'
+          : lang === 'ko'
+            ? '파일 크기가 너무 큽니다 (최대 25MB 지원).'
+            : lang === 'zh'
+              ? '文件过大（最大支持 25MB）。'
+              : 'ファイルサイズが大きすぎます（最大25MBまで対応）。';
+      setFileParseError(errMsg);
+      showToast(errMsg, 'error');
       return;
     }
 
@@ -487,6 +650,15 @@ export default function App() {
       .toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
       .replace(/\//g, '-');
 
+    const extractedToast = (name: string, count: number) =>
+      lang === 'en'
+        ? `Extracted ${count} journal draft(s) from "${name}".`
+        : lang === 'ko'
+          ? `"${name}"에서 ${count}건의 분개를 추출했습니다!`
+          : lang === 'zh'
+            ? `已从「${name}」提取 ${count} 笔分录！`
+            : `「${name}」から ${count} 件の仕訳を抽出しました！`;
+
     try {
       const fileName = file.name;
       const lowerName = fileName.toLowerCase();
@@ -499,11 +671,19 @@ export default function App() {
           const worksheet = workbook.Sheets[sheetName];
           const sheetCsv = XLSX.utils.sheet_to_csv(worksheet);
           if (sheetCsv.trim()) {
-            extractedText += `--- シート: ${sheetName} ---\n${sheetCsv}\n\n`;
+            extractedText += `--- Sheet: ${sheetName} ---\n${sheetCsv}\n\n`;
           }
         });
         if (!extractedText.trim()) {
-          throw new Error('Excel/CSVファイル内にデータが見つかりませんでした。');
+          throw new Error(
+            lang === 'en'
+              ? 'No data found inside the Excel/CSV file.'
+              : lang === 'ko'
+                ? 'Excel/CSV 파일에 데이터가 없습니다.'
+                : lang === 'zh'
+                  ? 'Excel/CSV 文件中未找到有效数据。'
+                  : 'Excel/CSVファイル内にデータが見つかりませんでした。'
+          );
         }
 
         const res = await fetch('/api/parse-file-journal', {
@@ -513,11 +693,12 @@ export default function App() {
             textData: extractedText,
             fileName,
             currentDate: new Date().toISOString().split('T')[0],
+            language: userSettings.language,
           }),
         });
         const data = await res.json();
         if (!res.ok || !data.success) {
-          throw new Error(data.error || 'ExcelデータのAI解析に失敗しました。');
+          throw new Error(data.error || 'Failed to analyze spreadsheet.');
         }
 
         const mapped: ParsedFileEntryDraft[] = data.entries.map((item: any) => ({
@@ -539,7 +720,7 @@ export default function App() {
             fileSizeText,
             uploadedAt: nowStr,
             parsedEntriesCount: mapped.length,
-            note: `Excel/CSV自動解析 (${mapped.length}件抽出)`,
+            note: `Excel/CSV (${mapped.length})`,
           },
           ...prev,
         ]);
@@ -547,7 +728,7 @@ export default function App() {
         setParsedFileEntries(mapped);
         setQuickSheetOpen(false);
         setShowFileModal(true);
-        showToast(`「${fileName}」から ${mapped.length} 件の仕訳を抽出しました！`, 'info');
+        showToast(extractedToast(fileName, mapped.length), 'info');
       } else {
         const reader = new FileReader();
         reader.onload = async () => {
@@ -564,11 +745,12 @@ export default function App() {
                 mimeType,
                 fileName,
                 currentDate: new Date().toISOString().split('T')[0],
+                language: userSettings.language,
               }),
             });
             const data = await res.json();
             if (!res.ok || !data.success) {
-              throw new Error(data.error || '書類のAI解析に失敗しました。');
+              throw new Error(data.error || 'Failed to analyze document.');
             }
 
             const mapped: ParsedFileEntryDraft[] = data.entries.map((item: any) => ({
@@ -592,7 +774,7 @@ export default function App() {
                 uploadedAt: nowStr,
                 fileData: file.size < 5 * 1024 * 1024 ? resultStr : undefined,
                 parsedEntriesCount: mapped.length,
-                note: `${isPdf ? 'PDF書類' : '領収書/画像'} (AI仕訳 ${mapped.length}件)`,
+                note: `${isPdf ? 'PDF' : 'Image'} (AI ${mapped.length})`,
               },
               ...prev,
             ]);
@@ -600,26 +782,26 @@ export default function App() {
             setParsedFileEntries(mapped);
             setQuickSheetOpen(false);
             setShowFileModal(true);
-            showToast(`「${fileName}」から ${mapped.length} 件の仕訳を抽出しました！`, 'info');
+            showToast(extractedToast(fileName, mapped.length), 'info');
           } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : 'ファイル解析エラーが発生しました。';
+            const msg = err instanceof Error ? err.message : 'File analysis failed.';
             setFileParseError(msg);
-            showToast('ファイル解析でエラーが発生しました。', 'error');
+            showToast(msg, 'error');
           } finally {
             setIsFileLoading(false);
           }
         };
         reader.onerror = () => {
-          setFileParseError('ファイルの読み込みに失敗しました。');
+          setFileParseError('Failed to read file.');
           setIsFileLoading(false);
         };
         reader.readAsDataURL(file);
         return;
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'ファイル読み込み処理に失敗しました。';
+      const msg = err instanceof Error ? err.message : 'File processing failed.';
       setFileParseError(msg);
-      showToast('ファイル処理中にエラーが発生しました。', 'error');
+      showToast(msg, 'error');
     } finally {
       setIsFileLoading(false);
     }
@@ -635,7 +817,15 @@ export default function App() {
     if (!parsedFileEntries) return;
     const selectedItems = parsedFileEntries.filter((item) => item.selected && Number(item.debitAmount) > 0);
     if (selectedItems.length === 0) {
-      showToast('登録する有効な仕訳が選択されていません。', 'error');
+      const msg =
+        lang === 'en'
+          ? 'No valid entries selected.'
+          : lang === 'ko'
+            ? '등록할 유효한 분개가 선택되지 않았습니다.'
+            : lang === 'zh'
+              ? '未选择可登记的有效分录。'
+              : '登録する有効な仕訳が選択されていません。';
+      showToast(msg, 'error');
       return;
     }
 
@@ -655,7 +845,15 @@ export default function App() {
     setShowFileModal(false);
     setParsedFileEntries(null);
     setActiveTab('journal');
-    showToast(`${newJournalEntries.length} 件の仕訳を帳簿に一括登録しました！`, 'success');
+    const msg =
+      lang === 'en'
+        ? `Registered ${newJournalEntries.length} entries to the journal.`
+        : lang === 'ko'
+          ? `${newJournalEntries.length}건의 분개를 장부에 일괄 등록했습니다!`
+          : lang === 'zh'
+            ? `已批量登记 ${newJournalEntries.length} 笔分录到账簿！`
+            : `${newJournalEntries.length} 件の仕訳を帳簿に一括登録しました！`;
+    showToast(msg, 'success');
   };
 
   // --- EXPORT & BACKUP ---
@@ -668,33 +866,33 @@ export default function App() {
       link.href = url;
       const periodLabel =
         selectedFiscalYear === 'all'
-          ? '全期間'
+          ? t.allPeriods
           : selectedMonth === 'all'
-            ? `${selectedFiscalYear}年度`
-            : `${selectedFiscalYear}年${Number(selectedMonth)}月`;
-      link.setAttribute('download', `確定申告全帳簿一括データ_${periodLabel}.csv`);
+            ? t.fiscalYearSuffix(selectedFiscalYear)
+            : `${selectedFiscalYear}-${selectedMonth}`;
+      link.setAttribute('download', `KAKUTEI_ledger_${periodLabel}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      showToast(`${periodLabel}の仕訳帳・PL・BS一括CSVを出力しました！`);
+      showToast(t.toastCsvExported(periodLabel));
     } catch {
-      showToast('一括CSV出力に失敗しました。', 'error');
+      showToast('CSV export failed.', 'error');
     }
   };
 
   const handleExcelExport = () => {
     try {
       exportToExcelWorkbook(periodFilteredEntries, selectedFiscalYear, bsSourceEntries);
-      showToast('表紙・仕訳帳・PL・BS・総勘定元帳を含むExcelワークブックを出力しました！', 'success');
+      showToast(t.toastExcelExported, 'success');
     } catch (err) {
       console.error('Excel export error:', err);
-      showToast('Excel出力中にエラーが発生しました。', 'error');
+      showToast('Excel export failed.', 'error');
     }
   };
 
   const handlePrintPdf = () => {
-    showToast('印刷・PDF保存のプレビュー画面を開きます。', 'info');
+    showToast(t.toastPrintOpening, 'info');
     setTimeout(() => window.print(), 400);
   };
 
@@ -710,9 +908,9 @@ export default function App() {
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      showToast('JSONバックアップファイルをダウンロードしました。');
+      showToast(t.toastJsonDownloaded);
     } catch {
-      showToast('バックアップ作成に失敗しました。', 'error');
+      showToast('Backup failed.', 'error');
     }
   };
 
@@ -741,31 +939,27 @@ export default function App() {
             creditAmount: Number(item.creditAmount ?? item.debitAmount),
             description: item.description || '',
           }));
-          if (
-            window.confirm(
-              `${normalized.length}件の仕訳データを読み込みます。既存のデータは置き換えられますがよろしいですか？`
-            )
-          ) {
+          if (window.confirm(t.toastJsonImportConfirm(normalized.length))) {
             setEntries(normalized);
-            showToast('バックアップデータから復元されました！', 'success');
+            showToast(t.toastJsonRestored, 'success');
             setActiveTab('journal');
           }
         } else {
-          showToast('フォーマットが不正か、借方・貸方金額が不一致の仕訳が含まれています。', 'error');
+          showToast(t.toastJsonInvalid, 'error');
         }
       } catch {
-        showToast('ファイルの解析に失敗しました。正しいJSONファイルかご確認ください。', 'error');
+        showToast(t.toastJsonParseErr, 'error');
       }
     };
     reader.readAsText(file);
   };
 
   const resetToDefault = () => {
-    if (window.confirm('すべての仕訳データを初期サンプルデータ（9件）に戻しますか？現在の作業内容は失われます。')) {
+    if (window.confirm(t.toastResetConfirm)) {
       setEntries(INITIAL_ENTRIES);
       setSelectedFiscalYear('2026');
       setSelectedMonth('all');
-      showToast('初期サンプルデータにリセットしました。');
+      showToast(t.toastResetSample);
     }
   };
 
@@ -777,14 +971,16 @@ export default function App() {
         q === '' ||
         entry.description.toLowerCase().includes(q) ||
         entry.debitAccount.toLowerCase().includes(q) ||
-        entry.creditAccount.toLowerCase().includes(q);
+        entry.creditAccount.toLowerCase().includes(q) ||
+        accountName(entry.debitAccount).toLowerCase().includes(q) ||
+        accountName(entry.creditAccount).toLowerCase().includes(q);
       const matchesAccount =
         filterAccount === 'all' || entry.debitAccount === filterAccount || entry.creditAccount === filterAccount;
       const startMatch = !filterStartDate || entry.date >= filterStartDate;
       const endMatch = !filterEndDate || entry.date <= filterEndDate;
       return matchesKeyword && matchesAccount && startMatch && endMatch;
     });
-  }, [periodFilteredEntries, searchQuery, filterAccount, filterStartDate, filterEndDate]);
+  }, [periodFilteredEntries, searchQuery, filterAccount, filterStartDate, filterEndDate, accountName]);
 
   const activeFilterCount =
     (filterAccount !== 'all' ? 1 : 0) +
@@ -796,13 +992,22 @@ export default function App() {
     if (groupByMode === 'none') return null;
     const groups: { [key: string]: JournalEntry[] } = {};
     filteredEntries.forEach((entry) => {
-      let groupKey = 'その他';
+      let groupKey = '—';
       if (entry.date && entry.date.length >= 7) {
         if (groupByMode === 'month') {
           const parts = entry.date.split('-');
-          groupKey = parts.length >= 2 ? `${parts[0]}年${parts[1]}月` : entry.date.substring(0, 7);
+          if (parts.length >= 2) {
+            groupKey =
+              lang === 'en'
+                ? `${parts[0]}-${parts[1]}`
+                : lang === 'ko'
+                  ? `${parts[0]}년 ${Number(parts[1])}월`
+                  : `${parts[0]}年${parts[1]}月`;
+          } else {
+            groupKey = entry.date.substring(0, 7);
+          }
         } else {
-          groupKey = `${entry.date.substring(0, 4)}年度`;
+          groupKey = t.fiscalYearSuffix(entry.date.substring(0, 4));
         }
       }
       if (!groups[groupKey]) groups[groupKey] = [];
@@ -815,7 +1020,6 @@ export default function App() {
 
     return sortedKeys.map((key) => {
       const list = groups[key];
-      // 反対仕訳（売上戻し・経費返金/按分戻し）も正確に相殺
       const groupReport = calculateReport(list);
       return {
         groupTitle: key,
@@ -825,7 +1029,7 @@ export default function App() {
         totalExpenses: groupReport.totalExpenses,
       };
     });
-  }, [filteredEntries, groupByMode, sortOrder]);
+  }, [filteredEntries, groupByMode, sortOrder, lang, t]);
 
   // --- LEDGERS & AUXILIARY BOOKS (売上帳バグ修正済) ---
   const ledgerDisplayRows = React.useMemo(() => {
@@ -922,7 +1126,7 @@ export default function App() {
                 borderColor: primaryBadge.border,
               }}
             >
-              {visual.primaryAccount}
+              {accountName(visual.primaryAccount)}
             </span>
             {entry.isAiGenerated && (
               <span
@@ -960,7 +1164,7 @@ export default function App() {
             </span>
             <span className="text-[var(--app-border-strong)]" aria-hidden="true">·</span>
             <span className="text-[var(--app-text-secondary)] font-medium truncate">
-              {entry.debitAccount} → {entry.creditAccount}
+              {accountName(entry.debitAccount)} → {accountName(entry.creditAccount)}
             </span>
           </div>
 
@@ -969,8 +1173,8 @@ export default function App() {
               type="button"
               onClick={() => openQuickSheet('manual', entry)}
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer"
-              aria-label="この仕訳を編集"
-              title="編集"
+              aria-label={t.editLabel}
+              title={t.editLabel}
             >
               <Edit3 className="w-4 h-4" />
             </button>
@@ -978,8 +1182,8 @@ export default function App() {
               type="button"
               onClick={() => handleDeleteEntry(entry.id)}
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] tap-scale cursor-pointer"
-              aria-label="この仕訳をゴミ箱へ移動"
-              title="ゴミ箱へ移動"
+              aria-label={t.moveToTrashLabel}
+              title={t.moveToTrashLabel}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -997,29 +1201,29 @@ export default function App() {
 
     return (
       <tr key={entry.id} className="hover:bg-[var(--app-surface-subtle)] transition-colors">
-        <td className="py-4 px-5 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
+        <td className="py-4 px-4 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
           {entry.date}
         </td>
-        <td className="py-4 px-4 whitespace-nowrap">
+        <td className="py-4 px-3 whitespace-nowrap">
           <span
             className="font-semibold text-xs px-2.5 py-1 rounded-lg inline-block border"
             style={{ color: debitBadge.text, backgroundColor: debitBadge.bg, borderColor: debitBadge.border }}
           >
-            {entry.debitAccount}
+            {accountName(entry.debitAccount)}
           </span>
         </td>
-        <td className="py-4 px-2 text-center text-[var(--app-border-strong)]">
+        <td className="py-4 px-1 text-center text-[var(--app-border-strong)]">
           <ArrowRight className="w-3.5 h-3.5 mx-auto" />
         </td>
-        <td className="py-4 px-4 whitespace-nowrap">
+        <td className="py-4 px-3 whitespace-nowrap">
           <span
             className="font-semibold text-xs px-2.5 py-1 rounded-lg inline-block border"
             style={{ color: creditBadge.text, backgroundColor: creditBadge.bg, borderColor: creditBadge.border }}
           >
-            {entry.creditAccount}
+            {accountName(entry.creditAccount)}
           </span>
         </td>
-        <td className="py-4 px-4 text-right whitespace-nowrap">
+        <td className="py-4 px-3 text-right whitespace-nowrap">
           <span
             className="font-mono tabular-nums text-[15px] font-bold"
             style={{ color: visual.amountColor }}
@@ -1027,7 +1231,7 @@ export default function App() {
             {visual.sign}¥{entry.debitAmount.toLocaleString()}
           </span>
         </td>
-        <td className="py-4 px-5 max-w-md">
+        <td className="py-4 px-4 max-w-xs">
           <div className="flex flex-col gap-0.5">
             <div className="text-sm font-medium text-[var(--app-text)] break-words flex items-center flex-wrap gap-1.5">
               <span>{entry.description}</span>
@@ -1048,14 +1252,14 @@ export default function App() {
             )}
           </div>
         </td>
-        <td className="py-4 px-4 text-center whitespace-nowrap">
+        <td className="py-4 px-3 text-center whitespace-nowrap">
           <div className="inline-flex items-center gap-1">
             <button
               type="button"
               onClick={() => openQuickSheet('manual', entry)}
               className="p-2 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
-              title="この仕訳を編集"
-              aria-label="編集"
+              title={t.editLabel}
+              aria-label={t.editLabel}
             >
               <Edit3 className="w-4 h-4" />
             </button>
@@ -1063,8 +1267,8 @@ export default function App() {
               type="button"
               onClick={() => handleDeleteEntry(entry.id)}
               className="p-2 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] transition-colors cursor-pointer"
-              title="ゴミ箱へ移動"
-              aria-label="削除"
+              title={t.moveToTrashLabel}
+              aria-label={t.moveToTrashLabel}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -1073,6 +1277,8 @@ export default function App() {
       </tr>
     );
   };
+
+  const currentLangOption = LANGUAGE_OPTIONS.find((opt) => opt.id === userSettings.language) || LANGUAGE_OPTIONS[0];
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1131,7 +1337,7 @@ export default function App() {
               <div className="flex items-center justify-between gap-3 pl-4 pr-2 py-2 rounded-2xl bg-[var(--app-accent)] text-[var(--app-accent-text)] shadow-2xl border border-white/10">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Trash2 className="w-4 h-4 opacity-80 shrink-0" />
-                  <span className="text-sm font-medium truncate">ゴミ箱に移動しました</span>
+                  <span className="text-sm font-medium truncate">{t.movedToTrashToast}</span>
                 </div>
                 <button
                   type="button"
@@ -1139,7 +1345,7 @@ export default function App() {
                   className="min-h-[42px] min-w-[88px] px-3.5 rounded-xl bg-[var(--app-surface)] text-[var(--app-text)] font-bold text-sm inline-flex items-center justify-center gap-1.5 shrink-0 tap-scale cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>元に戻す</span>
+                  <span>{t.undoBtn}</span>
                 </button>
               </div>
             </motion.div>
@@ -1148,7 +1354,7 @@ export default function App() {
 
         {/* Sticky Glass Header */}
         <header id="main-header" className="sticky top-0 z-40 pt-safe app-header-glass border-b">
-          <div className="max-w-6xl mx-auto h-[58px] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+          <div className="max-w-6xl mx-auto h-[58px] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => {
@@ -1156,7 +1362,7 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className="flex items-center gap-2.5 min-w-0 min-h-[44px] text-left tap-scale cursor-pointer shrink-0"
-              title="TOPへ戻る"
+              title={t.scrollTopTitle}
             >
               <KakuteiLogo className="w-9 h-9" variant="c" />
               <div className="min-w-0 flex items-baseline gap-2.5">
@@ -1165,21 +1371,21 @@ export default function App() {
                 </span>
                 <span className="hidden lg:inline text-[var(--app-border-strong)] text-xs select-none">｜</span>
                 <span className="hidden lg:inline text-xs font-medium text-[var(--app-text-secondary)]">
-                  青色申告対応 複式簿記帳簿
+                  {t.headerSubtitle}
                 </span>
               </div>
             </button>
 
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {/* Mobile auto-save status button */}
               <button
                 type="button"
                 onClick={() => {
                   playFeedback('tap');
-                  showToast(`自動保存ON · 保存 ${lastSavedTime} · 最終計上 ${latestEntryDate}`, 'info');
+                  showToast(`${t.autoSaveOn} · ${t.savedAt} ${lastSavedTime} · ${t.lastEntry} ${latestEntryDate}`, 'info');
                 }}
-                className="md:hidden min-h-[44px] px-2.5 flex items-center gap-1.5 rounded-xl text-xs text-[var(--app-text-secondary)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer"
-                aria-label="保存状態を確認"
+                className="md:hidden min-h-[44px] px-2 flex items-center gap-1 rounded-xl text-xs text-[var(--app-text-secondary)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer"
+                aria-label={t.autoSaveOn}
               >
                 <CheckCircle className="w-4 h-4 text-[var(--app-sage)] shrink-0" />
                 <span className="font-mono tabular-nums font-medium">{lastSavedTime}</span>
@@ -1189,12 +1395,72 @@ export default function App() {
               <div className="hidden md:flex items-center gap-2 text-xs text-[var(--app-text-secondary)] px-3.5 py-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)]">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--app-sage)]">
                   <CheckCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>自動保存ON</span>
+                  <span>{t.autoSaveOn}</span>
                 </span>
                 <span className="text-[var(--app-border-strong)]">·</span>
-                <span className="font-mono tabular-nums text-[var(--app-text-muted)]">保存 {lastSavedTime}</span>
+                <span className="font-mono tabular-nums text-[var(--app-text-muted)]">{t.savedAt} {lastSavedTime}</span>
                 <span className="text-[var(--app-border-strong)]">·</span>
-                <span className="font-mono tabular-nums text-[var(--app-text-muted)]">最終計上 {latestEntryDate}</span>
+                <span className="font-mono tabular-nums text-[var(--app-text-muted)]">{t.lastEntry} {latestEntryDate}</span>
+              </div>
+
+              {/* 1-Tap Language Switcher Dropdown */}
+              <div className="relative" ref={langMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playFeedback('tap');
+                    setLangMenuOpen((v) => !v);
+                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={langMenuOpen}
+                  aria-label="Language"
+                  className="min-w-[44px] min-h-[44px] px-2 sm:px-3 flex items-center justify-center gap-1.5 rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] bg-[var(--app-surface-subtle)] sm:bg-[var(--app-surface)] border border-[var(--app-border)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer shrink-0"
+                >
+                  <Globe className="w-4 h-4 shrink-0" />
+                  <span className="text-xs font-bold font-mono tracking-tight">{currentLangOption.shortLabel}</span>
+                </button>
+
+                <AnimatePresence>
+                  {langMenuOpen && (
+                    <motion.div
+                      role="menu"
+                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                      transition={{ duration: 0.16 }}
+                      className="absolute right-0 mt-2 w-40 rounded-2xl app-surface border border-[var(--app-border)] shadow-xl p-1.5 z-50"
+                    >
+                      {LANGUAGE_OPTIONS.map((opt) => {
+                        const isActive = userSettings.language === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isActive}
+                            onClick={() => {
+                              playFeedback('tap');
+                              setUserSettings((prev) => ({ ...prev, language: opt.id }));
+                              setLangMenuOpen(false);
+                            }}
+                            className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-[var(--app-accent)] text-[var(--app-accent-text)]'
+                                : 'text-[var(--app-text)] hover:bg-[var(--app-surface-muted)]'
+                            }`}
+                          >
+                            <span>{opt.nativeLabel}</span>
+                            {isActive ? (
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <span className="text-[10px] font-mono opacity-60">{opt.shortLabel}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               {/* Settings Button */}
@@ -1205,10 +1471,10 @@ export default function App() {
                   setShowSettingsSheet(true);
                 }}
                 className="min-w-[44px] min-h-[44px] px-2.5 sm:px-3.5 flex items-center justify-center gap-2 rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] sm:bg-[var(--app-surface)] sm:border sm:border-[var(--app-border)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer shrink-0"
-                aria-label="設定パネルを開く"
+                aria-label={t.settingsBtn}
               >
                 <Settings className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">設定・出力</span>
+                <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">{t.settingsBtn}</span>
               </button>
             </div>
           </div>
@@ -1228,10 +1494,10 @@ export default function App() {
               <div className="px-5 py-5 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
-                    当期純利益（控除前所得）
+                    {t.netIncomeLabel}
                   </span>
                   <span
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0"
                     style={
                       bsReport.isBalanced
                         ? { color: 'var(--app-sage)', backgroundColor: 'var(--app-sage-bg)', borderColor: 'var(--app-sage-border)' }
@@ -1239,7 +1505,7 @@ export default function App() {
                     }
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    {bsReport.isBalanced ? '貸借一致' : `差額 ¥${bsReport.balanceDiff.toLocaleString()}`}
+                    {bsReport.isBalanced ? t.balancedBadge : t.unbalancedBadge(bsReport.balanceDiff.toLocaleString())}
                   </span>
                 </div>
                 <div
@@ -1248,28 +1514,28 @@ export default function App() {
                 >
                   ¥{report.netIncome.toLocaleString()}
                 </div>
-                <div className="flex items-center gap-4 pt-1 text-xs">
+                <div className="flex items-center gap-4 pt-1 text-xs flex-wrap">
                   <span className="text-[var(--app-text-secondary)]">
-                    売上 <strong className="font-mono tabular-nums text-[var(--app-text)] font-bold">¥{report.totalRevenues.toLocaleString()}</strong>
+                    {t.salesShort} <strong className="font-mono tabular-nums text-[var(--app-text)] font-bold">¥{report.totalRevenues.toLocaleString()}</strong>
                   </span>
                   <span className="text-[var(--app-border-strong)]">/</span>
                   <span className="text-[var(--app-text-secondary)]">
-                    経費 <strong className="font-mono tabular-nums text-[var(--app-text)] font-bold">¥{report.totalExpenses.toLocaleString()}</strong>
+                    {t.expensesShort} <strong className="font-mono tabular-nums text-[var(--app-text)] font-bold">¥{report.totalExpenses.toLocaleString()}</strong>
                   </span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 divide-x divide-[var(--app-border)]">
-                <div className="px-5 py-3.5 flex items-center justify-between">
-                  <span className="text-xs font-medium text-[var(--app-text-muted)]">仕訳件数</span>
-                  <span className="font-mono tabular-nums text-base font-bold text-[var(--app-text)]">
+                <div className="px-4 py-3.5 flex items-center justify-between gap-1.5">
+                  <span className="text-xs font-medium text-[var(--app-text-muted)] truncate">{t.journalCountLabel}</span>
+                  <span className="font-mono tabular-nums text-base font-bold text-[var(--app-text)] shrink-0">
                     {periodFilteredEntries.length}
-                    <span className="text-xs font-normal text-[var(--app-text-muted)] ml-0.5">件</span>
+                    {t.countUnit && <span className="text-xs font-normal text-[var(--app-text-muted)] ml-0.5">{t.countUnit}</span>}
                   </span>
                 </div>
-                <div className="px-5 py-3.5 flex items-center justify-between">
-                  <span className="text-xs font-medium text-[var(--app-text-muted)]">資産合計</span>
-                  <span className="font-mono tabular-nums text-base font-bold text-[var(--app-text)]">
+                <div className="px-4 py-3.5 flex items-center justify-between gap-1.5">
+                  <span className="text-xs font-medium text-[var(--app-text-muted)] truncate">{t.totalAssetsShort}</span>
+                  <span className="font-mono tabular-nums text-base font-bold text-[var(--app-text)] shrink-0">
                     ¥{bsReport.totalAssets.toLocaleString()}
                   </span>
                 </div>
@@ -1280,7 +1546,7 @@ export default function App() {
             <div className="hidden md:grid grid-cols-3 divide-x divide-[var(--app-border)]">
               <div className="px-7 py-5 flex flex-col gap-1.5">
                 <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
-                  当期純利益（控除前所得）
+                  {t.netIncomeLabel}
                 </span>
                 <span
                   className="font-mono tabular-nums text-3xl font-extrabold tracking-tight"
@@ -1289,28 +1555,28 @@ export default function App() {
                   ¥{report.netIncome.toLocaleString()}
                 </span>
                 <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
-                  売上 ¥{report.totalRevenues.toLocaleString()} − 経費 ¥{report.totalExpenses.toLocaleString()}
+                  {t.salesShort} ¥{report.totalRevenues.toLocaleString()} − {t.expensesShort} ¥{report.totalExpenses.toLocaleString()}
                 </span>
               </div>
 
               <div className="px-7 py-5 flex flex-col gap-1.5">
                 <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
-                  対象期間の仕訳数
+                  {t.periodJournalCountLabel}
                 </span>
                 <div className="flex items-baseline gap-1">
                   <span className="font-mono tabular-nums text-3xl font-extrabold tracking-tight text-[var(--app-text)]">
                     {periodFilteredEntries.length}
                   </span>
-                  <span className="text-sm font-medium text-[var(--app-text-muted)]">件</span>
+                  {t.countUnit && <span className="text-sm font-medium text-[var(--app-text-muted)]">{t.countUnit}</span>}
                 </div>
                 <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
-                  総資産残高 ¥{bsReport.totalAssets.toLocaleString()}
+                  {t.totalAssetsEnding} ¥{bsReport.totalAssets.toLocaleString()}
                 </span>
               </div>
 
               <div className="px-7 py-5 flex flex-col gap-1.5 justify-center">
                 <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
-                  複式簿記 貸借一致検証
+                  {t.balanceCheckTitle}
                 </span>
                 <div
                   className="inline-flex items-center gap-2 font-bold text-lg tabular-nums"
@@ -1319,12 +1585,12 @@ export default function App() {
                   <ShieldCheck className="w-5 h-5 shrink-0" />
                   <span>
                     {bsReport.isBalanced
-                      ? '完全一致（差額 ¥0）'
-                      : `不一致（差額 ¥${bsReport.balanceDiff.toLocaleString()}）`}
+                      ? t.balancedFull
+                      : t.unbalancedFull(bsReport.balanceDiff.toLocaleString())}
                   </span>
                 </div>
                 <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
-                  B/S合計 ¥{bsReport.bsLeftTotal.toLocaleString()}
+                  {t.bsTotalLabel} ¥{bsReport.bsLeftTotal.toLocaleString()}
                 </span>
               </div>
             </div>
@@ -1335,7 +1601,7 @@ export default function App() {
                 <div className="relative h-[46px] flex items-center rounded-xl app-input">
                   <Calendar className="w-4 h-4 text-[var(--app-text-muted)] shrink-0 absolute left-3.5 pointer-events-none" />
                   <select
-                    aria-label="対象年度"
+                    aria-label={t.yearAria}
                     value={selectedFiscalYear}
                     onChange={(e) => {
                       playFeedback('tap');
@@ -1343,10 +1609,10 @@ export default function App() {
                     }}
                     className="appearance-none bg-transparent text-[var(--app-text)] text-base sm:text-sm font-bold font-mono tabular-nums focus:outline-hidden cursor-pointer w-full h-full pl-10 pr-9 desktop-compact"
                   >
-                    <option value="all">全期間</option>
+                    <option value="all">{t.allPeriods}</option>
                     {availableFiscalYears.map((year) => (
                       <option key={year} value={year}>
-                        {year}年度
+                        {t.fiscalYearSuffix(year)}
                       </option>
                     ))}
                   </select>
@@ -1355,7 +1621,7 @@ export default function App() {
 
                 <div className="relative h-[46px] flex items-center rounded-xl app-input">
                   <select
-                    aria-label="対象月"
+                    aria-label={t.monthAria}
                     value={selectedMonth}
                     onChange={(e) => {
                       playFeedback('tap');
@@ -1363,10 +1629,10 @@ export default function App() {
                     }}
                     className="appearance-none bg-transparent text-[var(--app-text)] text-base sm:text-sm font-bold font-mono tabular-nums focus:outline-hidden cursor-pointer w-full h-full pl-4 pr-9 desktop-compact"
                   >
-                    <option value="all">通年（1〜12月）</option>
+                    <option value="all">{t.fullYearOption}</option>
                     {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((m) => (
                       <option key={m} value={m}>
-                        {Number(m)}月
+                        {t.monthLabel(Number(m))}
                       </option>
                     ))}
                   </select>
@@ -1379,15 +1645,15 @@ export default function App() {
           {/* --- DESKTOP SEGMENTED NAVIGATION（4項目を均等幅でフルワイド配置・記帳は「＋記帳する」へ一本化） --- */}
           <nav
             role="tablist"
-            aria-label="メインメニュー"
+            aria-label="Main Menu"
             className="hidden md:grid grid-cols-4 gap-2 w-full bg-[var(--app-surface-muted)] border border-[var(--app-border)] rounded-2xl p-2"
           >
             {(
               [
-                { id: 'journal', label: '仕訳帳', icon: FileSpreadsheet },
-                { id: 'report', label: '決算書 (PL / BS)', icon: BarChart3 },
-                { id: 'ledger', label: '元帳・補助簿', icon: BookOpen },
-                { id: 'documents', label: '証憑保管庫', icon: FolderArchive, count: activeDocs.length },
+                { id: 'journal', label: t.navJournal, icon: FileSpreadsheet },
+                { id: 'report', label: t.navReport, icon: BarChart3 },
+                { id: 'ledger', label: t.navLedger, icon: BookOpen },
+                { id: 'documents', label: t.navDocuments, icon: FolderArchive, count: activeDocs.length },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -1446,7 +1712,7 @@ export default function App() {
                       <Search className="w-4 h-4 text-[var(--app-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
-                        placeholder="摘要・勘定科目で検索..."
+                        placeholder={t.searchPlaceholder}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="w-full h-[46px] pl-10 pr-4 rounded-xl app-input text-sm"
@@ -1466,7 +1732,7 @@ export default function App() {
                       }`}
                     >
                       <SlidersHorizontal className="w-4 h-4 shrink-0" />
-                      <span>絞り込み</span>
+                      <span>{t.filterBtn}</span>
                       {activeFilterCount > 0 && (
                         <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-white/20 text-[11px] font-mono tabular-nums inline-flex items-center justify-center">
                           {activeFilterCount}
@@ -1487,23 +1753,23 @@ export default function App() {
                       >
                         <div className="pt-4 border-t border-[var(--app-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">勘定科目</label>
+                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.filterAccount}</label>
                             <select
                               value={filterAccount}
                               onChange={(e) => setFilterAccount(e.target.value)}
                               className="w-full h-[44px] px-3 rounded-xl app-input text-sm font-medium desktop-compact"
                             >
-                              <option value="all">すべての科目</option>
+                              <option value="all">{t.allAccounts}</option>
                               {ACCOUNT_LIST.map((acc) => (
                                 <option key={acc.name} value={acc.name}>
-                                  {acc.name}
+                                  {accountName(acc.name)}
                                 </option>
                               ))}
                             </select>
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">開始日</label>
+                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.startDate}</label>
                             <input
                               type="date"
                               value={filterStartDate}
@@ -1513,7 +1779,7 @@ export default function App() {
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">終了日</label>
+                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.endDate}</label>
                             <input
                               type="date"
                               value={filterEndDate}
@@ -1523,27 +1789,27 @@ export default function App() {
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">並び替え</label>
+                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.sortLabel}</label>
                             <select
                               value={sortOrder}
                               onChange={(e) => setSortOrder(e.target.value as 'asc' | 'desc')}
                               className="w-full h-[44px] px-3 rounded-xl app-input text-sm font-medium desktop-compact"
                             >
-                              <option value="desc">新しい順 (降順)</option>
-                              <option value="asc">古い順 (昇順)</option>
+                              <option value="desc">{t.sortDesc}</option>
+                              <option value="asc">{t.sortAsc}</option>
                             </select>
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">グループ表示</label>
+                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.groupLabel}</label>
                             <select
                               value={groupByMode}
                               onChange={(e) => setGroupByMode(e.target.value as 'none' | 'month' | 'year')}
                               className="w-full h-[44px] px-3 rounded-xl app-input text-sm font-medium desktop-compact"
                             >
-                              <option value="none">区切りなし</option>
-                              <option value="month">月別グループ</option>
-                              <option value="year">年別グループ</option>
+                              <option value="none">{t.groupNone}</option>
+                              <option value="month">{t.groupMonth}</option>
+                              <option value="year">{t.groupYear}</option>
                             </select>
                           </div>
                         </div>
@@ -1561,7 +1827,7 @@ export default function App() {
                             }}
                             className="min-h-[38px] px-3 text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] underline underline-offset-4 cursor-pointer"
                           >
-                            条件をリセット
+                            {t.resetFilters}
                           </button>
                         </div>
                       </motion.div>
@@ -1572,11 +1838,12 @@ export default function App() {
                 {/* Count Header */}
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <div className="text-xs sm:text-sm text-[var(--app-text-secondary)]">
-                    該当仕訳{' '}
+                    {t.matchingEntriesPrefix}{' '}
                     <strong className="font-mono tabular-nums text-base font-bold text-[var(--app-text)]">
                       {filteredEntries.length}
                     </strong>{' '}
-                    / <span className="font-mono tabular-nums">{activeEntries.length}</span> 件
+                    / <span className="font-mono tabular-nums">{activeEntries.length}</span>
+                    {t.countUnit ? ` ${t.countUnit}` : ''}
                   </div>
                   <div className="flex items-center gap-3">
                     <button
@@ -1584,7 +1851,7 @@ export default function App() {
                       onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
                       className="text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                     >
-                      {sortOrder === 'desc' ? '日付：新しい順 ↓' : '日付：古い順 ↑'}
+                      {sortOrder === 'desc' ? t.sortDescInline : t.sortAscInline}
                     </button>
                   </div>
                 </div>
@@ -1597,7 +1864,7 @@ export default function App() {
                       {filteredEntries.length === 0 ? (
                         <div className="app-card rounded-2xl p-10 text-center space-y-4">
                           <p className="text-sm text-[var(--app-text-muted)]">
-                            該当する仕訳が見つかりません。
+                            {t.emptyJournalMobile}
                           </p>
                           <button
                             type="button"
@@ -1605,7 +1872,7 @@ export default function App() {
                             className="min-h-[46px] px-5 rounded-xl bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-sm inline-flex items-center gap-2 tap-scale cursor-pointer"
                           >
                             <Plus className="w-4 h-4" />
-                            <span>最初の仕訳を記帳する</span>
+                            <span>{t.firstEntryBtn}</span>
                           </button>
                         </div>
                       ) : (
@@ -1619,20 +1886,20 @@ export default function App() {
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">取引日</th>
-                              <th className="py-3.5 px-4">借方科目</th>
+                              <th className="py-3.5 px-5">{t.thDate}</th>
+                              <th className="py-3.5 px-4">{t.thDebit}</th>
                               <th className="py-3.5 px-2 text-center w-8"></th>
-                              <th className="py-3.5 px-4">貸方科目</th>
-                              <th className="py-3.5 px-4 text-right">金額</th>
-                              <th className="py-3.5 px-5">摘要・メモ</th>
-                              <th className="py-3.5 px-4 text-center">操作</th>
+                              <th className="py-3.5 px-4">{t.thCredit}</th>
+                              <th className="py-3.5 px-4 text-right">{t.thAmount}</th>
+                              <th className="py-3.5 px-5">{t.thDescription}</th>
+                              <th className="py-3.5 px-4 text-center">{t.thActions}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[var(--app-border)]">
                             {filteredEntries.length === 0 ? (
                               <tr>
                                 <td colSpan={7} className="text-center py-14 text-sm text-[var(--app-text-muted)]">
-                                  該当する仕訳が見つかりません。右下の「＋記帳する」から新しい仕訳を登録してください。
+                                  {t.emptyJournalDesktop}
                                 </td>
                               </tr>
                             ) : (
@@ -1645,25 +1912,21 @@ export default function App() {
                       <div className="bg-[var(--app-surface-subtle)] px-5 py-3.5 border-t border-[var(--app-border)] flex items-center justify-between gap-3 text-xs text-[var(--app-text-muted)]">
                         <span>
                           {bsReport.isBalanced
-                            ? '複式簿記の貸借バランスは正常に一致しています。'
-                            : `警告：貸借差額 ¥${bsReport.balanceDiff.toLocaleString()} が検出されています。`}
+                            ? t.balancedFooterNote
+                            : t.unbalancedFooterNote(bsReport.balanceDiff.toLocaleString())}
                         </span>
                         <button
                           type="button"
                           onClick={() => {
-                            if (
-                              window.confirm(
-                                '登録済みのすべての仕訳を消去しますか？事前にJSONバックアップを推奨します。'
-                              )
-                            ) {
+                            if (window.confirm(t.clearAllConfirm)) {
                               setEntries([]);
-                              showToast('すべての仕訳データをクリアしました。', 'info');
+                              showToast(t.toastClearedAll, 'info');
                             }
                           }}
                           className="font-semibold hover:underline underline-offset-4 cursor-pointer"
                           style={{ color: 'var(--app-clay)' }}
                         >
-                          すべての取引を初期化
+                          {t.clearAllBtn}
                         </button>
                       </div>
                     </div>
@@ -1673,7 +1936,7 @@ export default function App() {
                   <div className="space-y-6">
                     {groupedEntries.length === 0 ? (
                       <div className="app-card rounded-2xl p-10 text-center text-sm text-[var(--app-text-muted)]">
-                        該当する仕訳が見つかりません。
+                        {t.emptyJournalMobile}
                       </div>
                     ) : (
                       groupedEntries.map((group) => (
@@ -1685,15 +1948,15 @@ export default function App() {
                                 {group.groupTitle}
                               </span>
                               <span className="text-xs font-mono tabular-nums text-[var(--app-text-muted)]">
-                                ({group.totalEntries}件)
+                                ({group.totalEntries}{t.countUnit})
                               </span>
                             </div>
                             <div className="flex items-center gap-4 text-xs font-mono tabular-nums font-bold">
                               <span style={{ color: 'var(--app-sage)' }}>
-                                売上 ¥{group.totalRevenues.toLocaleString()}
+                                {t.groupRevenueSubtotal} ¥{group.totalRevenues.toLocaleString()}
                               </span>
                               <span style={{ color: 'var(--app-clay)' }}>
-                                経費 ¥{group.totalExpenses.toLocaleString()}
+                                {t.groupExpenseSubtotal} ¥{group.totalExpenses.toLocaleString()}
                               </span>
                             </div>
                           </div>
@@ -1706,13 +1969,13 @@ export default function App() {
                             <table className="w-full text-left border-collapse">
                               <thead>
                                 <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                                  <th className="py-3 px-5">取引日</th>
-                                  <th className="py-3 px-4">借方科目</th>
+                                  <th className="py-3 px-5">{t.thDate}</th>
+                                  <th className="py-3 px-4">{t.thDebit}</th>
                                   <th className="py-3 px-2 text-center w-8"></th>
-                                  <th className="py-3 px-4">貸方科目</th>
-                                  <th className="py-3 px-4 text-right">金額</th>
-                                  <th className="py-3 px-5">摘要・メモ</th>
-                                  <th className="py-3 px-4 text-center">操作</th>
+                                  <th className="py-3 px-4">{t.thCredit}</th>
+                                  <th className="py-3 px-4 text-right">{t.thAmount}</th>
+                                  <th className="py-3 px-5">{t.thDescription}</th>
+                                  <th className="py-3 px-4 text-center">{t.thActions}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[var(--app-border)]">
@@ -1749,10 +2012,7 @@ export default function App() {
                     }}
                   >
                     <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>
-                      <strong>損益計算書(P/L)</strong>は {selectedFiscalYear}年{Number(selectedMonth)}月単月、
-                      <strong>貸借対照表(B/S)</strong>は期首（1月1日）〜{Number(selectedMonth)}月末までの累積残高で正確に算出しています。
-                    </span>
+                    <span>{t.monthlyBsBanner(selectedFiscalYear, Number(selectedMonth))}</span>
                   </div>
                 )}
 
@@ -1760,24 +2020,24 @@ export default function App() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   <div className="app-card p-6 rounded-2xl flex flex-col gap-3">
                     <span className="text-[11px] uppercase font-bold tracking-wider text-[var(--app-text-muted)]">
-                      損益計算書サマリー · P/L
+                      {t.plSummaryTitle}
                     </span>
                     <div className="space-y-2 text-sm">
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-[var(--app-text-secondary)]">当期売上合計</span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[var(--app-text-secondary)]">{t.totalSalesLabel}</span>
                         <span className="font-mono tabular-nums font-bold text-[var(--app-text)]">
                           ¥{report.totalRevenues.toLocaleString()}
                         </span>
                       </div>
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-[var(--app-text-secondary)]">必要経費合計</span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[var(--app-text-secondary)]">{t.totalExpensesLabel}</span>
                         <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
                           ¥{report.totalExpenses.toLocaleString()}
                         </span>
                       </div>
                     </div>
-                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between">
-                      <span className="text-xs font-bold text-[var(--app-text)]">青色控除前所得</span>
+                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--app-text)]">{t.preDeductionIncome}</span>
                       <span
                         className="font-mono tabular-nums text-2xl font-extrabold"
                         style={{ color: report.netIncome >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
@@ -1789,24 +2049,24 @@ export default function App() {
 
                   <div className="app-card p-6 rounded-2xl flex flex-col gap-3">
                     <span className="text-[11px] uppercase font-bold tracking-wider text-[var(--app-text-muted)]">
-                      資産の部（青色B/S左）
+                      {t.bsLeftSummaryTitle}
                     </span>
                     <div className="space-y-2 text-sm">
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-[var(--app-text-secondary)]">現金・預金・売掛金等</span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[var(--app-text-secondary)]">{t.bsLeftAssetsSub}</span>
                         <span className="font-mono tabular-nums font-bold text-[var(--app-text)]">
                           ¥{bsReport.totalAssets.toLocaleString()}
                         </span>
                       </div>
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-[var(--app-text-secondary)]">事業主貸</span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[var(--app-text-secondary)]">{t.ownerDrawingsLabel}</span>
                         <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
                           ¥{bsReport.ownerDrawings.toLocaleString()}
                         </span>
                       </div>
                     </div>
-                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between">
-                      <span className="text-xs font-bold text-[var(--app-text)]">資産の部 合計</span>
+                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--app-text)]">{t.bsLeftTotalLabel}</span>
                       <span className="font-mono tabular-nums text-2xl font-extrabold text-[var(--app-text)]">
                         ¥{bsReport.bsLeftTotal.toLocaleString()}
                       </span>
@@ -1815,24 +2075,24 @@ export default function App() {
 
                   <div className="app-card p-6 rounded-2xl flex flex-col gap-3">
                     <span className="text-[11px] uppercase font-bold tracking-wider text-[var(--app-text-muted)]">
-                      負債・資本の部（青色B/S右）
+                      {t.bsRightSummaryTitle}
                     </span>
                     <div className="space-y-2 text-sm">
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-[var(--app-text-secondary)]">外部負債合計</span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[var(--app-text-secondary)]">{t.externalLiabilitiesLabel}</span>
                         <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
                           ¥{bsReport.totalLiabilities.toLocaleString()}
                         </span>
                       </div>
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-[var(--app-text-secondary)]">元入金・事業主借・所得</span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[var(--app-text-secondary)]">{t.equityAndIncomeLabel}</span>
                         <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
                           ¥{(bsReport.bsRightTotal - bsReport.totalLiabilities).toLocaleString()}
                         </span>
                       </div>
                     </div>
-                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between">
-                      <span className="text-xs font-bold text-[var(--app-text)]">負債・資本の部 合計</span>
+                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--app-text)]">{t.bsRightTotalLabel}</span>
                       <span className="font-mono tabular-nums text-2xl font-extrabold text-[var(--app-text)]">
                         ¥{bsReport.bsRightTotal.toLocaleString()}
                       </span>
@@ -1843,15 +2103,15 @@ export default function App() {
                 {/* Top 5 Expenses Chart */}
                 <div className="app-card rounded-2xl p-6">
                   <span className="text-[11px] uppercase font-bold text-[var(--app-text-muted)] tracking-wider">
-                    経費カテゴリ構成 · Top 5 Expenses
+                    {t.topExpensesCategory}
                   </span>
                   <h3 className="font-bold text-[var(--app-text)] text-base mt-1 mb-6">
-                    支出トップ科目の割合と金額
+                    {t.topExpensesTitle}
                   </h3>
 
                   {report.totalExpenses <= 0 ? (
                     <div className="text-center py-8 text-sm text-[var(--app-text-muted)]">
-                      対象期間の経費仕訳がありません。
+                      {t.noExpenseEntries}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
@@ -1871,7 +2131,7 @@ export default function App() {
                               <div className="flex items-baseline justify-between text-sm gap-2">
                                 <span className="font-semibold text-[var(--app-text)] flex items-center gap-2 min-w-0">
                                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                                  <span className="truncate">{item.account}</span>
+                                  <span className="truncate">{accountName(item.account)}</span>
                                 </span>
                                 <span className="font-mono tabular-nums font-bold text-[var(--app-text)] shrink-0">
                                   ¥{item.amount.toLocaleString()}{' '}
@@ -1928,8 +2188,8 @@ export default function App() {
                               });
                             })()}
                           </svg>
-                          <div className="absolute inset-0 m-auto w-28 h-28 bg-[var(--app-surface)] rounded-full flex flex-col items-center justify-center text-center">
-                            <span className="text-[11px] text-[var(--app-text-muted)]">総経費合計</span>
+                          <div className="absolute inset-0 m-auto w-28 h-28 bg-[var(--app-surface)] rounded-full flex flex-col items-center justify-center text-center px-2">
+                            <span className="text-[11px] text-[var(--app-text-muted)] leading-tight">{t.totalExpensesLabel}</span>
                             <span className="text-sm font-mono tabular-nums font-extrabold text-[var(--app-text)] mt-0.5">
                               ¥{report.totalExpenses.toLocaleString()}
                             </span>
@@ -1947,24 +2207,24 @@ export default function App() {
                     <div className="bg-[var(--app-surface-subtle)] py-4 px-6 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
                       <h3 className="font-bold text-[var(--app-text)] text-base flex items-center gap-2">
                         <FileText className="w-4 h-4 text-[var(--app-text-muted)]" />
-                        <span>損益計算書 (P/L)</span>
+                        <span>{t.plTitle}</span>
                       </h3>
                       <span className="text-xs font-mono tabular-nums text-[var(--app-text-muted)]">
-                        {selectedFiscalYear === 'all' ? '全期間' : `${selectedFiscalYear}年度`}
-                        {selectedMonth !== 'all' ? ` ${Number(selectedMonth)}月` : ''}
+                        {selectedFiscalYear === 'all' ? t.allPeriods : t.fiscalYearSuffix(selectedFiscalYear)}
+                        {selectedMonth !== 'all' ? ` ${t.monthLabel(Number(selectedMonth))}` : ''}
                       </span>
                     </div>
 
                     <div className="p-6 flex flex-col gap-6">
                       <div>
                         <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-sage)' }}>
-                          <span>売上（収入）の部</span>
-                          <span>金額 (円)</span>
+                          <span>{t.revenueSection}</span>
+                          <span>{t.amountYen}</span>
                         </div>
                         <div className="divide-y divide-[var(--app-border)] text-sm">
                           {report.revenues.map((item) => (
                             <div key={item.account} className="py-3 flex justify-between gap-3">
-                              <span className="text-[var(--app-text-secondary)] font-medium">{item.account}</span>
+                              <span className="text-[var(--app-text-secondary)] font-medium">{accountName(item.account)}</span>
                               <span className="font-mono tabular-nums text-[var(--app-text)] font-bold">
                                 ¥{item.amount.toLocaleString()}
                               </span>
@@ -1972,13 +2232,13 @@ export default function App() {
                           ))}
                           {report.revenues.length === 0 && (
                             <div className="py-3 flex justify-between text-[var(--app-text-muted)]">
-                              <span>売上なし</span>
+                              <span>{t.noRevenue}</span>
                               <span className="font-mono tabular-nums">¥0</span>
                             </div>
                           )}
                         </div>
                         <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
-                          <span className="text-[var(--app-text)]">売上高合計</span>
+                          <span className="text-[var(--app-text)]">{t.totalSalesLabel}</span>
                           <span className="font-mono tabular-nums" style={{ color: 'var(--app-sage)' }}>
                             ¥{report.totalRevenues.toLocaleString()}
                           </span>
@@ -1987,13 +2247,13 @@ export default function App() {
 
                       <div>
                         <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-clay)' }}>
-                          <span>必要経費の部</span>
-                          <span>金額 (円)</span>
+                          <span>{t.expenseSection}</span>
+                          <span>{t.amountYen}</span>
                         </div>
                         <div className="divide-y divide-[var(--app-border)] text-sm max-h-[340px] overflow-y-auto pr-1">
                           {report.expenses.map((item) => (
                             <div key={item.account} className="py-3 flex justify-between gap-3">
-                              <span className="text-[var(--app-text-secondary)] font-medium">{item.account}</span>
+                              <span className="text-[var(--app-text-secondary)] font-medium">{accountName(item.account)}</span>
                               <span className="font-mono tabular-nums text-[var(--app-text)] font-bold">
                                 ¥{item.amount.toLocaleString()}
                               </span>
@@ -2001,13 +2261,13 @@ export default function App() {
                           ))}
                           {report.expenses.length === 0 && (
                             <div className="py-3 flex justify-between text-[var(--app-text-muted)]">
-                              <span>経費計上なし</span>
+                              <span>{t.noExpense}</span>
                               <span className="font-mono tabular-nums">¥0</span>
                             </div>
                           )}
                         </div>
                         <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
-                          <span className="text-[var(--app-text)]">必要経費合計</span>
+                          <span className="text-[var(--app-text)]">{t.totalExpensesLabel}</span>
                           <span className="font-mono tabular-nums" style={{ color: 'var(--app-clay)' }}>
                             ¥{report.totalExpenses.toLocaleString()}
                           </span>
@@ -2023,9 +2283,9 @@ export default function App() {
                         }}
                       >
                         <div>
-                          <span className="text-sm font-bold block">青色申告特別控除前の所得金額</span>
+                          <span className="text-sm font-bold block">{accountName('青色申告特別控除前の所得金額')}</span>
                           <span className="text-xs opacity-85 block mt-0.5">
-                            ここから青色申告特別控除（最高65万円）を控除
+                            {t.preDeductionHint}
                           </span>
                         </div>
                         <span className="font-mono tabular-nums text-2xl font-extrabold whitespace-nowrap">
@@ -2040,41 +2300,44 @@ export default function App() {
                     <div className="bg-[var(--app-surface-subtle)] py-4 px-6 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
                       <h3 className="font-bold text-[var(--app-text)] text-base flex items-center gap-2">
                         <FileText className="w-4 h-4 text-[var(--app-text-muted)]" />
-                        <span>貸借対照表 (B/S・青色様式)</span>
+                        <span>{t.bsTitle}</span>
                       </h3>
-                      <span className="text-xs font-mono text-[var(--app-text-muted)]">期末残高</span>
+                      <span className="text-xs font-mono text-[var(--app-text-muted)]">{t.endingBalanceLabel}</span>
                     </div>
 
                     <div className="p-6 flex flex-col gap-6">
                       {/* Assets + 事業主貸 */}
                       <div>
                         <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-slate)' }}>
-                          <span>資産の部（事業主貸を含む）</span>
-                          <span>残高 (円)</span>
+                          <span>{t.assetsSectionBs}</span>
+                          <span>{t.balanceYen}</span>
                         </div>
                         <div className="divide-y divide-[var(--app-border)] text-sm">
-                          {bsLeftItems.map((item) => (
-                            <div key={item.account} className="py-3 flex justify-between gap-3">
-                              <span className="text-[var(--app-text-secondary)] font-medium">
-                                {item.account}
-                                {item.tag && (
-                                  <span className="text-[11px] text-[var(--app-text-muted)] ml-1.5">({item.tag})</span>
-                                )}
-                              </span>
-                              <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
-                                ¥{item.amount.toLocaleString()}
-                              </span>
-                            </div>
-                          ))}
+                          {bsLeftItems.map((item) => {
+                            const localizedTag = localizeBsTag(item.tag);
+                            return (
+                              <div key={item.account} className="py-3 flex justify-between gap-3">
+                                <span className="text-[var(--app-text-secondary)] font-medium">
+                                  {accountName(item.account)}
+                                  {localizedTag && (
+                                    <span className="text-[11px] text-[var(--app-text-muted)] ml-1.5">({localizedTag})</span>
+                                  )}
+                                </span>
+                                <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
+                                  ¥{item.amount.toLocaleString()}
+                                </span>
+                              </div>
+                            );
+                          })}
                           {bsLeftItems.length === 0 && (
                             <div className="py-3 flex justify-between text-[var(--app-text-muted)]">
-                              <span>資産なし</span>
+                              <span>{t.noAssets}</span>
                               <span className="font-mono tabular-nums">¥0</span>
                             </div>
                           )}
                         </div>
                         <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
-                          <span className="text-[var(--app-text)]">資産の部 合計</span>
+                          <span className="text-[var(--app-text)]">{t.bsLeftTotalLabel}</span>
                           <span className="font-mono tabular-nums text-[var(--app-text)]">
                             ¥{bsReport.bsLeftTotal.toLocaleString()}
                           </span>
@@ -2084,26 +2347,29 @@ export default function App() {
                       {/* Liabilities + 事業主借 + 元入金 + 青色申告特別控除前の所得金額 */}
                       <div>
                         <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-ochre)' }}>
-                          <span>負債・資本の部</span>
-                          <span>残高 (円)</span>
+                          <span>{t.liabilitiesEquitySectionBs}</span>
+                          <span>{t.balanceYen}</span>
                         </div>
                         <div className="divide-y divide-[var(--app-border)] text-sm">
-                          {bsRightItems.map((item) => (
-                            <div key={item.account} className="py-3 flex justify-between gap-3">
-                              <span className="text-[var(--app-text-secondary)] font-medium">
-                                {item.account}
-                                {item.tag && (
-                                  <span className="text-[11px] text-[var(--app-text-muted)] ml-1.5">({item.tag})</span>
-                                )}
-                              </span>
-                              <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
-                                ¥{item.amount.toLocaleString()}
-                              </span>
-                            </div>
-                          ))}
+                          {bsRightItems.map((item) => {
+                            const localizedTag = localizeBsTag(item.tag);
+                            return (
+                              <div key={item.account} className="py-3 flex justify-between gap-3">
+                                <span className="text-[var(--app-text-secondary)] font-medium">
+                                  {accountName(item.account)}
+                                  {localizedTag && (
+                                    <span className="text-[11px] text-[var(--app-text-muted)] ml-1.5">({localizedTag})</span>
+                                  )}
+                                </span>
+                                <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
+                                  ¥{item.amount.toLocaleString()}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
                         <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
-                          <span className="text-[var(--app-text)]">負債・資本の部 合計</span>
+                          <span className="text-[var(--app-text)]">{t.bsRightTotalLabel}</span>
                           <span className="font-mono tabular-nums text-[var(--app-text)]">
                             ¥{bsReport.bsRightTotal.toLocaleString()}
                           </span>
@@ -2133,12 +2399,12 @@ export default function App() {
                           ) : (
                             <AlertTriangle className="w-5 h-5 shrink-0" />
                           )}
-                          <span>貸借一致検証</span>
+                          <span>{t.balanceCheckCard}</span>
                         </div>
                         <span className="font-mono tabular-nums font-extrabold">
                           {bsReport.isBalanced
-                            ? '差額 ¥0（完全一致）'
-                            : `差額 ¥${bsReport.balanceDiff.toLocaleString()}（要確認）`}
+                            ? t.balanceCheckOk
+                            : t.balanceCheckNg(bsReport.balanceDiff.toLocaleString())}
                         </span>
                       </div>
                     </div>
@@ -2162,21 +2428,21 @@ export default function App() {
                   <div>
                     <h2 className="font-bold text-[var(--app-text)] text-base sm:text-lg flex items-center gap-2">
                       <BookOpen className="w-5 h-5 text-[var(--app-text-muted)]" />
-                      <span>元帳・補助簿</span>
+                      <span>{t.ledgerTitle}</span>
                     </h2>
                     <p className="text-xs text-[var(--app-text-muted)] mt-1">
-                      青色申告に必要な総勘定元帳・売上帳・経費帳・預金/現金出納帳を確認できます。
+                      {t.ledgerSubtitle}
                     </p>
                   </div>
 
                   <div className="flex gap-1.5 overflow-x-auto no-scrollbar bg-[var(--app-surface-muted)] p-1.5 rounded-xl border border-[var(--app-border)]">
                     {(
                       [
-                        { id: 'general', label: '総勘定元帳', icon: BookOpen },
-                        { id: 'sales', label: '売上帳', icon: TrendingUp },
-                        { id: 'expense', label: '経費帳', icon: Receipt },
-                        { id: 'bank', label: '預金出納帳', icon: Landmark },
-                        { id: 'cash', label: '現金出納帳', icon: Wallet },
+                        { id: 'general', label: t.ledgerGeneral, icon: BookOpen },
+                        { id: 'sales', label: t.ledgerSales, icon: TrendingUp },
+                        { id: 'expense', label: t.ledgerExpense, icon: Receipt },
+                        { id: 'bank', label: t.ledgerBank, icon: Landmark },
+                        { id: 'cash', label: t.ledgerCash, icon: Wallet },
                       ] as const
                     ).map((item) => {
                       const SubIcon = item.icon;
@@ -2212,15 +2478,15 @@ export default function App() {
                     <div className="app-card p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--app-text-muted)]">
-                          青色申告 補助簿
+                          {t.blueAuxBook}
                         </span>
-                        <h3 className="text-lg font-bold text-[var(--app-text)] mt-1">売上帳 (Sales Ledger)</h3>
+                        <h3 className="text-lg font-bold text-[var(--app-text)] mt-1">{t.salesLedgerTitle}</h3>
                         <p className="text-xs text-[var(--app-text-muted)] mt-1">
-                          売上・雑収入の発生日、決済口座、金額を時系列で集計します（売上戻し・値引も自動控除）。
+                          {t.salesLedgerDesc}
                         </p>
                       </div>
                       <div className="bg-[var(--app-surface-subtle)] px-5 py-4 rounded-2xl border border-[var(--app-border)] sm:min-w-[220px] sm:text-right">
-                        <span className="text-xs text-[var(--app-text-muted)] block">対象期間 累計売上</span>
+                        <span className="text-xs text-[var(--app-text-muted)] block">{t.salesLedgerTotalLabel}</span>
                         <span
                           className="text-2xl font-mono tabular-nums font-extrabold mt-0.5 block"
                           style={{ color: 'var(--app-sage)' }}
@@ -2228,7 +2494,7 @@ export default function App() {
                           ¥{salesNetTotal.toLocaleString()}
                         </span>
                         <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
-                          {salesEntries.length} 件の売上取引
+                          {t.salesLedgerCount(salesEntries.length)}
                         </span>
                       </div>
                     </div>
@@ -2238,18 +2504,18 @@ export default function App() {
                         <table className="w-full text-left border-collapse min-w-[540px]">
                           <thead>
                             <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">売上日</th>
-                              <th className="py-3.5 px-4">勘定科目</th>
-                              <th className="py-3.5 px-4">回収・決済先</th>
-                              <th className="py-3.5 px-4 text-right">金額 (円)</th>
-                              <th className="py-3.5 px-5">摘要</th>
+                              <th className="py-3.5 px-5">{t.salesDateCol}</th>
+                              <th className="py-3.5 px-4">{t.salesAccountCol}</th>
+                              <th className="py-3.5 px-4">{t.salesSettlementCol}</th>
+                              <th className="py-3.5 px-4 text-right">{t.salesAmountCol}</th>
+                              <th className="py-3.5 px-5">{t.thDescription}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[var(--app-border)] text-sm">
                             {salesEntries.length === 0 ? (
                               <tr>
                                 <td colSpan={5} className="text-center py-12 text-[var(--app-text-muted)]">
-                                  対象期間の売上・雑収入仕訳はまだありません。
+                                  {t.salesEmpty}
                                 </td>
                               </tr>
                             ) : (
@@ -2264,10 +2530,10 @@ export default function App() {
                                       {row.date}
                                     </td>
                                     <td className="py-4 px-4 font-bold" style={{ color: 'var(--app-sage)' }}>
-                                      {revAcc}
+                                      {accountName(revAcc)}
                                     </td>
                                     <td className="py-4 px-4 text-[var(--app-text-secondary)] font-medium">
-                                      {counterAcc}
+                                      {accountName(counterAcc)}
                                     </td>
                                     <td
                                       className="py-4 px-4 text-right font-mono tabular-nums font-bold whitespace-nowrap"
@@ -2293,15 +2559,15 @@ export default function App() {
                     <div className="app-card p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--app-text-muted)]">
-                          青色申告 補助簿
+                          {t.blueAuxBook}
                         </span>
-                        <h3 className="text-lg font-bold text-[var(--app-text)] mt-1">経費帳 (Expense Ledger)</h3>
+                        <h3 className="text-lg font-bold text-[var(--app-text)] mt-1">{t.expenseLedgerTitle}</h3>
                         <p className="text-xs text-[var(--app-text-muted)] mt-1">
-                          すべての必要経費を時系列で集計します（返金・家事按分戻しも自動控除）。
+                          {t.expenseLedgerDesc}
                         </p>
                       </div>
                       <div className="bg-[var(--app-surface-subtle)] px-5 py-4 rounded-2xl border border-[var(--app-border)] sm:min-w-[220px] sm:text-right">
-                        <span className="text-xs text-[var(--app-text-muted)] block">対象期間 経費合計</span>
+                        <span className="text-xs text-[var(--app-text-muted)] block">{t.expenseLedgerTotalLabel}</span>
                         <span
                           className="text-2xl font-mono tabular-nums font-extrabold mt-0.5 block"
                           style={{ color: 'var(--app-clay)' }}
@@ -2309,7 +2575,7 @@ export default function App() {
                           ¥{expenseNetTotal.toLocaleString()}
                         </span>
                         <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
-                          {expenseEntries.length} 件の経費明細
+                          {t.expenseLedgerCount(expenseEntries.length)}
                         </span>
                       </div>
                     </div>
@@ -2319,18 +2585,18 @@ export default function App() {
                         <table className="w-full text-left border-collapse min-w-[540px]">
                           <thead>
                             <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">発生日</th>
-                              <th className="py-3.5 px-4">経費科目</th>
-                              <th className="py-3.5 px-4">支払手段</th>
-                              <th className="py-3.5 px-4 text-right">金額 (円)</th>
-                              <th className="py-3.5 px-5">摘要</th>
+                              <th className="py-3.5 px-5">{t.expenseDateCol}</th>
+                              <th className="py-3.5 px-4">{t.expenseAccountCol}</th>
+                              <th className="py-3.5 px-4">{t.expensePaymentCol}</th>
+                              <th className="py-3.5 px-4 text-right">{t.salesAmountCol}</th>
+                              <th className="py-3.5 px-5">{t.thDescription}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[var(--app-border)] text-sm">
                             {expenseEntries.length === 0 ? (
                               <tr>
                                 <td colSpan={5} className="text-center py-12 text-[var(--app-text-muted)]">
-                                  対象期間の経費仕訳はまだありません。
+                                  {t.expenseEmpty}
                                 </td>
                               </tr>
                             ) : (
@@ -2353,10 +2619,10 @@ export default function App() {
                                           borderColor: 'var(--app-clay-border)',
                                         }}
                                       >
-                                        {expAcc}
+                                        {accountName(expAcc)}
                                       </span>
                                     </td>
-                                    <td className="py-4 px-4 text-[var(--app-text-secondary)] font-medium">{payAcc}</td>
+                                    <td className="py-4 px-4 text-[var(--app-text-secondary)] font-medium">{accountName(payAcc)}</td>
                                     <td className="py-4 px-4 text-right font-mono tabular-nums font-bold text-[var(--app-text)] whitespace-nowrap">
                                       ¥{amount.toLocaleString()}
                                     </td>
@@ -2380,19 +2646,19 @@ export default function App() {
                         <div>
                           <h3 className="font-bold text-[var(--app-text)] text-base sm:text-lg">
                             {ledgerMode === 'bank'
-                              ? '預金出納帳（普通預金）'
+                              ? t.bankBookTitle
                               : ledgerMode === 'cash'
-                                ? '現金出納帳（現金）'
-                                : '総勘定元帳（科目別明細）'}
+                                ? t.cashBookTitle
+                                : t.generalLedgerTitle}
                           </h3>
                           <p className="text-xs text-[var(--app-text-muted)] mt-1">
-                            勘定科目ごとの増減と残高推移を確認できます。
+                            {t.generalLedgerDesc}
                           </p>
                         </div>
 
                         <div className="flex items-center gap-2.5 shrink-0">
                           <label htmlFor="ledger-acc-select" className="text-xs font-semibold text-[var(--app-text-muted)] whitespace-nowrap">
-                            対象科目
+                            {t.targetAccountLabel}
                           </label>
                           <select
                             id="ledger-acc-select"
@@ -2402,7 +2668,7 @@ export default function App() {
                           >
                             {ACCOUNT_LIST.map((acc) => (
                               <option key={acc.name} value={acc.name}>
-                                {acc.name}
+                                {accountName(acc.name)}
                               </option>
                             ))}
                           </select>
@@ -2410,36 +2676,36 @@ export default function App() {
                       </div>
 
                       <div className="bg-[var(--app-surface-subtle)] px-4 py-3 rounded-xl border border-[var(--app-border)] text-xs text-[var(--app-text-secondary)]">
-                        <strong className="text-[var(--app-text)] mr-2">{ledgerAccount}</strong>
-                        <span>{ACCOUNT_LIST.find((a) => a.name === ledgerAccount)?.description}</span>
+                        <strong className="text-[var(--app-text)] mr-2">{accountName(ledgerAccount)}</strong>
+                        <span>{accountDesc(ledgerAccount)}</span>
                       </div>
                     </div>
 
                     <div className="app-card rounded-2xl overflow-hidden">
                       <div className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] py-3.5 px-5 flex items-center justify-between text-xs font-semibold">
-                        <span className="text-[var(--app-text)]">元帳記帳明細（{ledgerAccount}）</span>
+                        <span className="text-[var(--app-text)]">{t.ledgerDetailHeader(accountName(ledgerAccount))}</span>
                         <span className="font-mono tabular-nums text-[var(--app-text-muted)]">
-                          最終残高 ¥{(ledgerDisplayRows.length > 0 ? ledgerDisplayRows[0].balance : 0).toLocaleString()}
+                          {t.finalBalanceLabel} ¥{(ledgerDisplayRows.length > 0 ? ledgerDisplayRows[0].balance : 0).toLocaleString()}
                         </span>
                       </div>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse min-w-[640px]">
                           <thead>
                             <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">日付</th>
-                              <th className="py-3.5 px-4">相手勘定科目</th>
-                              <th className="py-3.5 px-4 text-right">借方</th>
-                              <th className="py-3.5 px-4 text-right">貸方</th>
-                              <th className="py-3.5 px-4 text-right">増減</th>
-                              <th className="py-3.5 px-4 text-right text-[var(--app-text)]">残高</th>
-                              <th className="py-3.5 px-5">摘要</th>
+                              <th className="py-3.5 px-5">{t.thDate}</th>
+                              <th className="py-3.5 px-4">{t.counterAccountCol}</th>
+                              <th className="py-3.5 px-4 text-right">{t.debitCol}</th>
+                              <th className="py-3.5 px-4 text-right">{t.creditCol}</th>
+                              <th className="py-3.5 px-4 text-right">{t.changeCol}</th>
+                              <th className="py-3.5 px-4 text-right text-[var(--app-text)]">{t.runningBalanceCol}</th>
+                              <th className="py-3.5 px-5">{t.thDescription}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[var(--app-border)] text-sm">
                             {ledgerDisplayRows.length === 0 ? (
                               <tr>
                                 <td colSpan={7} className="text-center py-12 text-[var(--app-text-muted)]">
-                                  「{ledgerAccount}」に関する仕訳はまだありません。
+                                  {t.ledgerEmpty(accountName(ledgerAccount))}
                                 </td>
                               </tr>
                             ) : (
@@ -2452,7 +2718,7 @@ export default function App() {
                                       {row.date}
                                     </td>
                                     <td className="py-4 px-4 font-semibold text-[var(--app-text)] whitespace-nowrap">
-                                      {counterAccount}
+                                      {accountName(counterAccount)}
                                     </td>
                                     <td className="py-4 px-4 text-right font-mono tabular-nums text-[var(--app-text-secondary)]">
                                       {isDebited ? `¥${row.debitAmount.toLocaleString()}` : '—'}
@@ -2503,11 +2769,11 @@ export default function App() {
                     </div>
                     <div className="space-y-1.5">
                       <span className="text-xs font-semibold opacity-80 block">
-                        電子帳簿保存法・所得税法 法定保存期間 原則7年間
+                        {t.docsRetentionBadge}
                       </span>
-                      <h2 className="text-lg font-bold tracking-tight">証憑データ保管庫</h2>
+                      <h2 className="text-lg font-bold tracking-tight">{t.docsTitle}</h2>
                       <p className="text-xs opacity-80 max-w-2xl leading-relaxed">
-                        読み込んだ領収書画像・請求書PDF・Excelファイルを一覧保管します。
+                        {t.docsSubtitle}
                       </p>
                     </div>
                   </div>
@@ -2520,7 +2786,7 @@ export default function App() {
                     className="min-h-[48px] px-5 bg-[var(--app-surface)] text-[var(--app-text)] font-bold text-sm rounded-xl inline-flex items-center justify-center gap-2 tap-scale cursor-pointer shrink-0"
                   >
                     <FileUp className="w-4 h-4" />
-                    <span>書類を追加</span>
+                    <span>{t.docsAddBtn}</span>
                   </button>
                 </div>
 
@@ -2530,9 +2796,9 @@ export default function App() {
                       <Paperclip className="w-6 h-6" />
                     </div>
                     <div>
-                      <h3 className="font-bold text-[var(--app-text)] text-base">保管されている証憑書類はありません</h3>
+                      <h3 className="font-bold text-[var(--app-text)] text-base">{t.docsEmptyTitle}</h3>
                       <p className="text-sm text-[var(--app-text-muted)] mt-1">
-                        領収書写真やPDFを読み込むと自動でここに保管されます。
+                        {t.docsEmptyDesc}
                       </p>
                     </div>
                   </div>
@@ -2562,7 +2828,7 @@ export default function App() {
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between text-[11px] text-[var(--app-text-muted)]">
                               <span className="font-mono">{doc.fileSizeText}</span>
-                              <span>7年保管</span>
+                              <span>{t.docsRetentionShort}</span>
                             </div>
                             <h4 className="font-bold text-[var(--app-text)] text-sm truncate mt-0.5" title={doc.fileName}>
                               {doc.fileName}
@@ -2575,9 +2841,9 @@ export default function App() {
 
                         <div className="bg-[var(--app-surface-subtle)] rounded-xl p-3.5 border border-[var(--app-border)] text-xs space-y-1">
                           <div className="flex items-center justify-between text-[var(--app-text-secondary)]">
-                            <span>抽出された仕訳</span>
+                            <span>{t.docsExtractedLabel}</span>
                             <strong className="font-mono tabular-nums text-[var(--app-text)]">
-                              {doc.parsedEntriesCount} 件
+                              {doc.parsedEntriesCount}{t.countUnit ? ` ${t.countUnit}` : ''}
                             </strong>
                           </div>
                           {doc.note && <p className="text-[var(--app-text-muted)] line-clamp-2">{doc.note}</p>}
@@ -2594,10 +2860,10 @@ export default function App() {
                               className="min-h-[42px] px-3.5 rounded-xl bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)] border border-[var(--app-border)] text-xs font-semibold text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer"
                             >
                               <Eye className="w-4 h-4" />
-                              <span>プレビュー</span>
+                              <span>{t.docsPreviewBtn}</span>
                             </button>
                           ) : (
-                            <span className="text-xs text-[var(--app-text-muted)]">メタデータ保管中</span>
+                            <span className="text-xs text-[var(--app-text-muted)]">{t.docsMetadataOnly}</span>
                           )}
 
                           <div className="flex items-center gap-1">
@@ -2606,7 +2872,7 @@ export default function App() {
                                 href={doc.fileData}
                                 download={doc.fileName}
                                 className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl text-[var(--app-text-secondary)] hover:bg-[var(--app-surface-muted)] tap-scale"
-                                aria-label="ダウンロード"
+                                aria-label={t.docsDownloadAria}
                               >
                                 <Download className="w-4 h-4" />
                               </a>
@@ -2615,7 +2881,7 @@ export default function App() {
                               type="button"
                               onClick={() => handleDeleteDoc(doc.id)}
                               className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] tap-scale cursor-pointer"
-                              aria-label="ゴミ箱へ移動"
+                              aria-label={t.moveToTrashLabel}
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -2645,9 +2911,9 @@ export default function App() {
               style={{ backgroundColor: 'var(--app-footer-surface)', borderColor: 'var(--app-footer-border)' }}
             >
               <div className="space-y-1">
-                <span className="text-xs font-bold block">確定申告の提出先・作成窓口</span>
+                <span className="text-xs font-bold block">{t.footerTaxTitle}</span>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--app-footer-muted)' }}>
-                  右上の設定メニューから Excel（.xlsx）・CSV・PDF・JSON バックアップをいつでも出力できます。
+                  {t.footerTaxDesc}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2658,7 +2924,7 @@ export default function App() {
                   className="px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
                   style={{ borderColor: 'var(--app-footer-border)' }}
                 >
-                  <span>国税庁 e-Tax</span>
+                  <span>{t.footerEtax}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
                 <a
@@ -2668,53 +2934,53 @@ export default function App() {
                   className="px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
                   style={{ borderColor: 'var(--app-footer-border)' }}
                 >
-                  <span>確定申告書等作成コーナー</span>
+                  <span>{t.footerNta}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs" style={{ color: 'var(--app-footer-muted)' }}>
-              <span>© 2026 KAKUTEI. 青色申告（最大65万円控除）・白色申告対応 複式簿記アプリ</span>
+              <span>{t.footerCopyright}</span>
               <div className="flex flex-wrap items-center gap-3">
                 <button type="button" onClick={() => { setLegalModalTab('terms'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer">
-                  利用規約
+                  {t.legalTerms}
                 </button>
                 <span>/</span>
                 <button type="button" onClick={() => { setLegalModalTab('disclaimer'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer">
-                  免責事項
+                  {t.legalDisclaimer}
                 </button>
                 <span>/</span>
                 <button type="button" onClick={() => { setLegalModalTab('privacy'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer">
-                  プライバシーポリシー
+                  {t.legalPrivacy}
                 </button>
               </div>
             </div>
           </div>
         </footer>
 
-        {/* Desktop Unified Persistent Bottom-Right "＋記帳する" Button (opens QuickEntrySheet) */}
+        {/* Desktop Unified Persistent Bottom-Right "+ Add Entry" Button (opens QuickEntrySheet) */}
         <button
           type="button"
           onClick={() => openQuickSheet('manual')}
           className="hidden md:inline-flex fixed bottom-6 right-6 z-40 h-14 px-6 rounded-full bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-sm items-center gap-2 shadow-xl tap-scale cursor-pointer print:hidden"
-          aria-label="新しい仕訳を記帳する"
+          aria-label={t.addEntryBtn}
         >
           <Plus className="w-5 h-5" strokeWidth={2.5} />
-          <span>記帳する</span>
+          <span>{t.addEntryBtn}</span>
         </button>
 
-        {/* Mobile Bottom Navigation Bar: Balanced 5-slot symmetry with unified center "＋記帳する" button */}
+        {/* Mobile Bottom Navigation Bar: Balanced 5-slot symmetry with unified center "+" button */}
         <nav
-          aria-label="メインナビゲーション"
+          aria-label="Mobile Navigation"
           className="md:hidden fixed bottom-0 inset-x-0 z-40 pb-safe app-header-glass border-t print:hidden"
         >
-          <div className="grid grid-cols-5 items-end h-[68px] max-w-lg mx-auto px-1.5 pb-1.5">
+          <div className="grid grid-cols-5 items-end h-[68px] max-w-lg mx-auto px-1 pb-1.5">
             {/* Left 2 Tabs */}
             {(
               [
-                { id: 'journal', label: '仕訳帳', icon: FileSpreadsheet },
-                { id: 'report', label: '決算書', icon: BarChart3 },
+                { id: 'journal', label: t.navJournal, icon: FileSpreadsheet },
+                { id: 'report', label: t.navReportMobile, icon: BarChart3 },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -2729,29 +2995,29 @@ export default function App() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[50px] flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer ${
+                  className={`min-h-[50px] px-0.5 flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer min-w-0 ${
                     isActive ? 'text-[var(--app-text)] font-bold' : 'text-[var(--app-text-muted)] font-medium'
                   }`}
                 >
-                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.3 : 1.75} />
-                  <span className="text-[11px] leading-none">{tab.label}</span>
+                  <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.3 : 1.75} />
+                  <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">{tab.label}</span>
                 </button>
               );
             })}
 
-            {/* Center Persistent Elevated "＋記帳する" Button */}
-            <div className="flex flex-col items-center justify-end -mt-6">
+            {/* Center Persistent Elevated "+ Add" Button */}
+            <div className="flex flex-col items-center justify-end -mt-6 min-w-0">
               <button
                 type="button"
                 onClick={() => openQuickSheet('manual')}
-                aria-label="仕訳を記帳する"
-                className="flex flex-col items-center gap-1 tap-scale cursor-pointer group"
+                aria-label={t.addEntryBtn}
+                className="flex flex-col items-center gap-1 tap-scale cursor-pointer group max-w-full"
               >
                 <span className="w-13 h-13 rounded-full bg-[var(--app-accent)] group-hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] flex items-center justify-center shadow-lg border-4 border-[var(--app-bg)]">
                   <Plus className="w-6 h-6" strokeWidth={2.6} />
                 </span>
-                <span className="text-[11px] font-bold text-[var(--app-text)] leading-none whitespace-nowrap">
-                  記帳する
+                <span className="text-[10px] sm:text-[11px] font-bold text-[var(--app-text)] leading-none whitespace-nowrap truncate max-w-full">
+                  {t.addEntryBtn}
                 </span>
               </button>
             </div>
@@ -2759,8 +3025,8 @@ export default function App() {
             {/* Right 2 Tabs */}
             {(
               [
-                { id: 'ledger', label: '元帳', icon: BookOpen },
-                { id: 'documents', label: '証憑', icon: FolderArchive },
+                { id: 'ledger', label: t.navLedgerMobile, icon: BookOpen },
+                { id: 'documents', label: t.navDocumentsMobile, icon: FolderArchive },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -2775,12 +3041,12 @@ export default function App() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[50px] flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer ${
+                  className={`min-h-[50px] px-0.5 flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer min-w-0 ${
                     isActive ? 'text-[var(--app-text)] font-bold' : 'text-[var(--app-text-muted)] font-medium'
                   }`}
                 >
-                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.3 : 1.75} />
-                  <span className="text-[11px] leading-none">{tab.label}</span>
+                  <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.3 : 1.75} />
+                  <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">{tab.label}</span>
                 </button>
               );
             })}
@@ -2804,7 +3070,6 @@ export default function App() {
           isFileLoading={isFileLoading}
           parsedFileName={parsedFileName}
           fileParseError={fileParseError}
-          samplePrompts={SAMPLE_PROMPTS}
           onNotify={showToast}
         />
 
@@ -2839,7 +3104,7 @@ export default function App() {
                     type="button"
                     onClick={() => setPreviewDoc(null)}
                     className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl hover:bg-[var(--app-surface-muted)] cursor-pointer"
-                    aria-label="プレビューを閉じる"
+                    aria-label={t.cancelBtn}
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -2928,22 +3193,3 @@ export default function App() {
     </MotionConfig>
   );
 }
-
-const SAMPLE_PROMPTS = [
-  {
-    title: '消耗品購入',
-    text: '2026/06/18 セブンイレブンでノートとペンを合計350円、個人の財布から自己負担で購入。',
-  },
-  {
-    title: '売上入金',
-    text: 'システム開発案件の報酬として、株式会社ABCより450,000円が事業用の普通預金口座に振り込まれました。',
-  },
-  {
-    title: '通信費・サーバー',
-    text: '2026年6月10日、クラウドサーバー費用5,500円が事業用の普通預金から引き落とされました。',
-  },
-  {
-    title: '打ち合わせ交通費',
-    text: '客先打ち合わせの往復電車賃1,180円を現金で支払いました。',
-  },
-];

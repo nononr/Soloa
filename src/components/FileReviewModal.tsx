@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Table, Percent, Layers, Check } from 'lucide-react';
 import { ACCOUNT_LIST } from '../types';
 import { playFeedback } from '../utils/soundEngine';
+import { useI18n } from '../i18n/translations';
 
 export interface ParsedFileEntryDraft {
   selected: boolean;
@@ -34,6 +35,8 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
   onConfirmBatch,
   onNotify,
 }) => {
+  const { lang, t, accountName } = useI18n();
+
   if (!entries) return null;
 
   const selectedCount = entries.filter(e => e.selected).length;
@@ -60,7 +63,15 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
           })
         : null
     );
-    onNotify(`税込金額を保ったまま、選択分へ内消費税(${ratePercent}%)メモを追記しました。`, 'info');
+    const msg =
+      lang === 'en'
+        ? `Added ${ratePercent}% included-tax memo to selected items while preserving payment totals.`
+        : lang === 'ko'
+          ? `결제 금액은 유지한 채 선택한 항목에 내포 소비세(${ratePercent}%) 메모를 추가했습니다.`
+          : lang === 'zh'
+            ? `已保持含税金额不变，为所选分录添加内含消费税(${ratePercent}%)备注。`
+            : `税込金額を保ったまま、選択分へ内消費税(${ratePercent}%)メモを追記しました。`;
+    onNotify(msg, 'info');
   };
 
   // 税抜経理：選択行を「本体行＋仮払消費税行」の2行へ展開（合計支払額が完全一致）
@@ -101,7 +112,15 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
       }
       return expanded;
     });
-    onNotify(`選択分を本体額＋仮払消費税(${ratePercent}%)の2行に展開しました（決済合計は一致）。`, 'info');
+    const msg =
+      lang === 'en'
+        ? `Split selected items into Base + Input Tax (${ratePercent}%) rows (total payment preserved).`
+        : lang === 'ko'
+          ? `선택 항목을 본체액 + 선급소비세(${ratePercent}%) 2행으로 분리했습니다(결제 합계 일치).`
+          : lang === 'zh'
+            ? `已将所选分录拆分为本体额＋暂付消费税(${ratePercent}%)两行（支付总额一致）。`
+            : `選択分を本体額＋仮払消費税(${ratePercent}%)の2行に展開しました（決済合計は一致）。`;
+    onNotify(msg, 'info');
   };
 
   return (
@@ -129,9 +148,9 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold flex items-center gap-2 tracking-tight flex-wrap">
-                    <span>ファイル読み取り仕訳の確認</span>
+                    <span>{t.fileModalTitle}</span>
                     <span className="text-xs bg-white/15 px-2 py-0.5 rounded-md font-mono tabular-nums">
-                      {entries.length}件
+                      {entries.length}{t.countUnit ? ` ${t.countUnit}` : ''}
                     </span>
                   </h3>
                   <p className="text-xs opacity-75 font-mono mt-0.5 truncate">
@@ -143,7 +162,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                 type="button"
                 onClick={onClose}
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
-                aria-label="閉じる"
+                aria-label={t.cancelBtn}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -161,7 +180,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                   }}
                   className="min-h-[38px] px-3 rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface)] text-[var(--app-text)] font-semibold tap-scale cursor-pointer"
                 >
-                  {entries.every(e => e.selected) ? '全選択を解除' : 'すべて選択'}
+                  {entries.every(e => e.selected) ? t.deselectAllBtn : t.selectAllBtn}
                 </button>
                 <button
                   type="button"
@@ -169,7 +188,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                   className="min-h-[38px] px-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text-secondary)] font-semibold inline-flex items-center gap-1.5 tap-scale cursor-pointer"
                 >
                   <Percent className="w-3.5 h-3.5" />
-                  <span>内税10%メモ追記</span>
+                  <span>{t.batchTaxMemo10}</span>
                 </button>
                 <button
                   type="button"
@@ -182,7 +201,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                   }}
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  <span>税抜10%（2行分離）</span>
+                  <span>{t.batchTaxSplit10}</span>
                 </button>
                 <button
                   type="button"
@@ -195,16 +214,17 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                   }}
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  <span>税抜8%（2行分離）</span>
+                  <span>{t.batchTaxSplit8}</span>
                 </button>
               </div>
 
               <div className="flex items-center gap-3 text-[var(--app-text-secondary)]">
                 <span className="tabular-nums">
-                  選択: <strong className="text-[var(--app-text)]">{selectedCount}</strong> / {entries.length}件
+                  {t.selectedLabel}: <strong className="text-[var(--app-text)]">{selectedCount}</strong> / {entries.length}
+                  {t.countUnit ? ` ${t.countUnit}` : ''}
                 </span>
                 <span className="tabular-nums">
-                  合計:{' '}
+                  {t.totalLabel}:{' '}
                   <strong className="font-mono text-sm font-bold text-[var(--app-text)]">
                     ¥{selectedTotal.toLocaleString()}
                   </strong>
@@ -215,19 +235,19 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
             {/* Table Body */}
             <div className="p-4 sm:p-5 overflow-y-auto flex-1">
               <p className="text-xs text-[var(--app-text-muted)] mb-3.5 leading-relaxed">
-                AIが抽出した仕訳候補です。日付・勘定科目・金額・摘要を確認・修正して一括登録してください。
+                {t.fileModalHint}
               </p>
 
               <div className="border border-[var(--app-border)] rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse min-w-[720px]">
                   <thead>
                     <tr className="bg-[var(--app-surface-subtle)] text-[var(--app-text-muted)] font-semibold border-b border-[var(--app-border)]">
-                      <th className="py-3 px-3 text-center w-10">選択</th>
-                      <th className="py-3 px-2.5 w-36">日付</th>
-                      <th className="py-3 px-2.5 w-36">借方科目</th>
-                      <th className="py-3 px-2.5 w-36">貸方科目</th>
-                      <th className="py-3 px-2.5 w-32 text-right">金額 (円)</th>
-                      <th className="py-3 px-2.5">摘要</th>
+                      <th className="py-3 px-3 text-center w-12">{t.selectCol}</th>
+                      <th className="py-3 px-2.5 w-36">{t.thDate}</th>
+                      <th className="py-3 px-2.5 w-40">{t.thDebit}</th>
+                      <th className="py-3 px-2.5 w-40">{t.thCredit}</th>
+                      <th className="py-3 px-2.5 w-32 text-right">{t.qeAmountLabel}</th>
+                      <th className="py-3 px-2.5">{t.thDescription}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--app-border)]">
@@ -274,7 +294,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                             className="w-full px-2.5 py-2 rounded-lg app-input text-xs font-semibold desktop-compact"
                           >
                             {ACCOUNT_LIST.map(acc => (
-                              <option key={acc.name} value={acc.name}>{acc.name}</option>
+                              <option key={acc.name} value={acc.name}>{accountName(acc.name)}</option>
                             ))}
                           </select>
                         </td>
@@ -290,7 +310,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                             className="w-full px-2.5 py-2 rounded-lg app-input text-xs font-semibold desktop-compact"
                           >
                             {ACCOUNT_LIST.map(acc => (
-                              <option key={acc.name} value={acc.name}>{acc.name}</option>
+                              <option key={acc.name} value={acc.name}>{accountName(acc.name)}</option>
                             ))}
                           </select>
                         </td>
@@ -336,7 +356,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                 onClick={onClose}
                 className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface)] text-[var(--app-text-secondary)] font-semibold text-sm tap-scale cursor-pointer"
               >
-                キャンセル
+                {t.cancelBtn}
               </button>
               <button
                 type="button"
@@ -345,7 +365,7 @@ export const FileReviewModal: React.FC<FileReviewModalProps> = ({
                 className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45 tap-scale cursor-pointer"
               >
                 <Check className="w-4 h-4" />
-                <span>選択した {selectedCount} 件を帳簿に一括登録</span>
+                <span>{t.batchConfirmBtn(selectedCount)}</span>
               </button>
             </div>
           </motion.div>

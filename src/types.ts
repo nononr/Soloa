@@ -113,11 +113,15 @@ export interface StoredDocument {
 // 5色テーマ定義（greige / cool-gray / light(シンプルホワイト) / muted-green / dark）
 export type AppTheme = 'greige' | 'cool-gray' | 'light' | 'muted-green' | 'dark';
 
+// 多言語対応（日本語 / English / 한국어 / 中文）
+export type AppLanguage = 'ja' | 'en' | 'ko' | 'zh';
+
 export interface UserSettings {
   soundEnabled: boolean;
   soundVolume: number; // 0.0 - 1.0 (default: 0.28)
   vibrationEnabled: boolean;
   theme: AppTheme;
+  language: AppLanguage;
 }
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
@@ -125,4 +129,5 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   soundVolume: 0.28,
   vibrationEnabled: true,
   theme: 'greige',
+  language: 'ja',
 };

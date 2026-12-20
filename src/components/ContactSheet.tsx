@@ -1,16 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import {
-  X,
-  Send,
-  CheckCircle,
-  AlertCircle,
-  RefreshCw,
-  Mail,
-} from 'lucide-react';
+import { X, Send, CheckCircle, AlertCircle, RefreshCw, Mail } from 'lucide-react';
 import { playFeedback } from '../utils/soundEngine';
-
-// [変更箇所] お問い合わせ専用フルスクリーンシート（100dvh・キーボード表示対策・送信時バリデーション・ハニーポット付き）
+import { useI18n } from '../i18n/translations';
 
 interface ContactSheetProps {
   isOpen: boolean;
@@ -28,11 +20,11 @@ interface FieldErrors {
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) => {
+  const { t } = useI18n();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [category, setCategory] = useState<ContactCategory>('bug');
   const [message, setMessage] = useState('');
-  // スパム対策ハニーポット隠しフィールド
   const [honeypot, setHoneypot] = useState('');
 
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -40,7 +32,6 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedRefId, setSubmittedRefId] = useState<string | null>(null);
 
-  // キーボード表示時にも入力欄や固定送信ボタンが隠れないよう visualViewport の高さを追従
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const formBodyRef = useRef<HTMLDivElement>(null);
 
@@ -50,9 +41,7 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
     document.body.style.overflow = 'hidden';
 
     const syncHeight = () => {
-      if (window.visualViewport) {
-        setViewportHeight(window.visualViewport.height);
-      }
+      if (window.visualViewport) setViewportHeight(window.visualViewport.height);
     };
     syncHeight();
     window.visualViewport?.addEventListener('resize', syncHeight);
@@ -81,36 +70,25 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
     onClose();
   };
 
-  // フォーカス時に入力欄がキーボード裏に隠れないようスムーズに中央へスクロール
   const handleInputFocus = (e: React.FocusEvent<HTMLElement>) => {
     setTimeout(() => {
       e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 180);
   };
 
-  // 送信時バリデーション（リアルタイムではなく送信時に検証）
   const validateOnSubmit = (): FieldErrors => {
     const nextErrors: FieldErrors = {};
     const trimmedEmail = email.trim();
     const trimmedMessage = message.trim();
 
-    if (!trimmedEmail) {
-      nextErrors.email = 'メールアドレスを入力してください。';
-    } else if (!EMAIL_REGEX.test(trimmedEmail)) {
-      nextErrors.email = '正しいメールアドレスの形式で入力してください。';
-    }
+    if (!trimmedEmail) nextErrors.email = t.contactErrEmailReq;
+    else if (!EMAIL_REGEX.test(trimmedEmail)) nextErrors.email = t.contactErrEmailInvalid;
 
-    if (!category) {
-      nextErrors.category = 'お問い合わせの種類を選択してください。';
-    }
+    if (!category) nextErrors.category = t.contactErrCatReq;
 
-    if (!trimmedMessage) {
-      nextErrors.message = 'お問い合わせ内容を入力してください。';
-    } else if (trimmedMessage.length < 5) {
-      nextErrors.message = 'お問い合わせ内容は5文字以上で入力してください。';
-    } else if (trimmedMessage.length > 3000) {
-      nextErrors.message = 'お問い合わせ内容は3,000文字以内で入力してください。';
-    }
+    if (!trimmedMessage) nextErrors.message = t.contactErrMsgReq;
+    else if (trimmedMessage.length < 5) nextErrors.message = t.contactErrMsgShort;
+    else if (trimmedMessage.length > 3000) nextErrors.message = t.contactErrMsgLong;
 
     return nextErrors;
   };
@@ -143,10 +121,9 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
           website: honeypot,
         }),
       });
-
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || '送信に失敗しました。時間をおいて再度お試しください。');
+        throw new Error(data.error || t.contactErrGeneric);
       }
 
       playFeedback('success');
@@ -154,13 +131,8 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
       setErrors({});
       setSubmitError(null);
     } catch (err: unknown) {
-      // 失敗時はエラーメッセージ＋エラー音＋入力内容は保持
       playFeedback('error');
-      const errMsg =
-        err instanceof Error
-          ? err.message
-          : '通信エラーが発生しました。入力内容は保持されていますので再度お試しください。';
-      setSubmitError(errMsg);
+      setSubmitError(err instanceof Error ? err.message : t.contactErrGeneric);
     } finally {
       setIsSubmitting(false);
     }
@@ -191,15 +163,14 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
           className="fixed inset-x-0 top-0 z-[55] h-[100dvh] flex flex-col app-canvas overflow-hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="お問い合わせ"
+          aria-label={t.contactHeader}
         >
-          {/* ヘッダー（高さ56px + セーフエリア対応） */}
           <header className="sticky top-0 z-20 pt-safe app-header-glass border-b shrink-0">
             <div className="max-w-2xl mx-auto h-[56px] px-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Mail className="w-5 h-5 text-[var(--app-text-secondary)] shrink-0" />
                 <h2 className="text-base font-bold tracking-tight text-[var(--app-text)] truncate">
-                  お問い合わせ
+                  {t.contactHeader}
                 </h2>
               </div>
               <button
@@ -207,7 +178,7 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                 onClick={submittedRefId ? handleResetAndClose : handleClose}
                 disabled={isSubmitting}
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer disabled:opacity-40"
-                aria-label="お問い合わせを閉じる"
+                aria-label={t.cancelBtn}
               >
                 <X className="w-6 h-6" />
               </button>
@@ -215,21 +186,18 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
           </header>
 
           {submittedRefId ? (
-            /* 送信完了画面 */
             <div className="flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto px-4 py-8">
               <div className="my-auto text-center space-y-4">
                 <div className="w-16 h-16 mx-auto rounded-2xl bg-[var(--app-sage)]/15 flex items-center justify-center">
                   <CheckCircle className="w-9 h-9 text-[var(--app-sage)]" />
                 </div>
                 <div className="space-y-2">
-                  <h3 className="text-xl font-bold text-[var(--app-text)]">
-                    お問い合わせを受け付けました
-                  </h3>
+                  <h3 className="text-xl font-bold text-[var(--app-text)]">{t.contactDoneTitle}</h3>
                   <p className="text-base text-[var(--app-text-secondary)] leading-relaxed max-w-md mx-auto">
-                    ご連絡ありがとうございます。内容を確認のうえ、入力いただいたメールアドレス宛にご返信いたします。
+                    {t.contactDoneDesc}
                   </p>
                   <p className="text-sm font-mono tabular-nums text-[var(--app-text-muted)] pt-1">
-                    受付番号: {submittedRefId}
+                    {t.contactRefLabel}: {submittedRefId}
                   </p>
                 </div>
               </div>
@@ -240,22 +208,15 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                   onClick={handleResetAndClose}
                   className="w-full min-h-[48px] rounded-xl bg-[var(--app-accent)] text-[var(--app-accent-text)] font-semibold text-base tap-scale cursor-pointer"
                 >
-                  アプリに戻る
+                  {t.contactBackBtn}
                 </button>
               </div>
             </div>
           ) : (
-            /* フォーム本体（キーボード表示時も送信ボタンを下部固定） */
             <form onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0">
-              <div
-                ref={formBodyRef}
-                className="flex-1 overflow-y-auto px-4 py-6 max-w-2xl w-full mx-auto space-y-5"
-              >
-                <p className="text-base text-[var(--app-text-secondary)] leading-relaxed">
-                  不具合のご報告や機能のご要望など、お気軽にお送りください。
-                </p>
+              <div ref={formBodyRef} className="flex-1 overflow-y-auto px-4 py-6 max-w-2xl w-full mx-auto space-y-5">
+                <p className="text-base text-[var(--app-text-secondary)] leading-relaxed">{t.contactIntro}</p>
 
-                {/* 送信エラー通知 */}
                 {submitError && (
                   <div
                     role="alert"
@@ -266,12 +227,11 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                   </div>
                 )}
 
-                {/* スパム対策ハニーポット（人間・スクリーンリーダーには非表示） */}
                 <div
                   aria-hidden="true"
                   className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden opacity-0 pointer-events-none"
                 >
-                  <label htmlFor="contact-website-hp">ウェブサイト（入力不要）</label>
+                  <label htmlFor="contact-website-hp">Website</label>
                   <input
                     id="contact-website-hp"
                     name="website"
@@ -283,13 +243,10 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                   />
                 </div>
 
-                {/* お名前（任意） */}
                 <div className="space-y-2">
-                  <label
-                    htmlFor="contact-name"
-                    className="block text-sm font-semibold text-[var(--app-text)]"
-                  >
-                    お名前 <span className="text-xs font-normal text-[var(--app-text-muted)]">（任意）</span>
+                  <label htmlFor="contact-name" className="block text-sm font-semibold text-[var(--app-text)]">
+                    {t.contactNameLabel}{' '}
+                    <span className="text-xs font-normal text-[var(--app-text-muted)]">{t.contactOptional}</span>
                   </label>
                   <input
                     id="contact-name"
@@ -299,18 +256,15 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     onFocus={handleInputFocus}
-                    placeholder="例：山田 太郎"
+                    placeholder={t.contactNamePlaceholder}
                     className="w-full min-h-[48px] px-4 py-3 text-base rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--app-accent)]"
                   />
                 </div>
 
-                {/* メールアドレス（必須） */}
                 <div className="space-y-2">
-                  <label
-                    htmlFor="contact-email"
-                    className="block text-sm font-semibold text-[var(--app-text)]"
-                  >
-                    メールアドレス <span className="text-xs font-semibold text-[var(--app-clay)]">必須</span>
+                  <label htmlFor="contact-email" className="block text-sm font-semibold text-[var(--app-text)]">
+                    {t.contactEmailLabel}{' '}
+                    <span className="text-xs font-semibold text-[var(--app-clay)]">{t.contactRequired}</span>
                   </label>
                   <input
                     id="contact-email"
@@ -323,9 +277,7 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                     placeholder="example@email.com"
                     aria-invalid={Boolean(errors.email)}
                     className={`w-full min-h-[48px] px-4 py-3 text-base rounded-xl border bg-[var(--app-surface)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none ${
-                      errors.email
-                        ? 'border-[var(--app-clay)]'
-                        : 'border-[var(--app-border-strong)] focus:border-[var(--app-accent)]'
+                      errors.email ? 'border-[var(--app-clay)]' : 'border-[var(--app-border-strong)] focus:border-[var(--app-accent)]'
                     }`}
                   />
                   {errors.email && (
@@ -335,13 +287,10 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                   )}
                 </div>
 
-                {/* 種類（セレクト） */}
                 <div className="space-y-2">
-                  <label
-                    htmlFor="contact-category"
-                    className="block text-sm font-semibold text-[var(--app-text)]"
-                  >
-                    お問い合わせの種類 <span className="text-xs font-semibold text-[var(--app-clay)]">必須</span>
+                  <label htmlFor="contact-category" className="block text-sm font-semibold text-[var(--app-text)]">
+                    {t.contactCategoryLabel}{' '}
+                    <span className="text-xs font-semibold text-[var(--app-clay)]">{t.contactRequired}</span>
                   </label>
                   <select
                     id="contact-category"
@@ -351,9 +300,9 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                     aria-invalid={Boolean(errors.category)}
                     className="w-full min-h-[48px] px-4 py-3 text-base rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface)] text-[var(--app-text)] focus:outline-none focus:border-[var(--app-accent)]"
                   >
-                    <option value="bug">不具合の報告</option>
-                    <option value="request">機能のご要望</option>
-                    <option value="other">その他のお問い合わせ</option>
+                    <option value="bug">{t.contactCatBug}</option>
+                    <option value="request">{t.contactCatRequest}</option>
+                    <option value="other">{t.contactCatOther}</option>
                   </select>
                   {errors.category && (
                     <p role="alert" className="text-sm font-medium text-[var(--app-clay)]">
@@ -362,13 +311,10 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                   )}
                 </div>
 
-                {/* 内容（必須） */}
                 <div className="space-y-2 pb-4">
-                  <label
-                    htmlFor="contact-message"
-                    className="block text-sm font-semibold text-[var(--app-text)]"
-                  >
-                    お問い合わせ内容 <span className="text-xs font-semibold text-[var(--app-clay)]">必須</span>
+                  <label htmlFor="contact-message" className="block text-sm font-semibold text-[var(--app-text)]">
+                    {t.contactMessageLabel}{' '}
+                    <span className="text-xs font-semibold text-[var(--app-clay)]">{t.contactRequired}</span>
                   </label>
                   <textarea
                     id="contact-message"
@@ -376,12 +322,10 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     onFocus={handleInputFocus}
-                    placeholder="発生した状況やご要望をできるだけ詳しくご記入ください。"
+                    placeholder={t.contactMessagePlaceholder}
                     aria-invalid={Boolean(errors.message)}
                     className={`w-full px-4 py-3 text-base rounded-xl border bg-[var(--app-surface)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none leading-relaxed resize-y min-h-[140px] ${
-                      errors.message
-                        ? 'border-[var(--app-clay)]'
-                        : 'border-[var(--app-border-strong)] focus:border-[var(--app-accent)]'
+                      errors.message ? 'border-[var(--app-clay)]' : 'border-[var(--app-border-strong)] focus:border-[var(--app-accent)]'
                     }`}
                   />
                   {errors.message && (
@@ -392,7 +336,6 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                 </div>
               </div>
 
-              {/* 画面下部固定の送信ボタン */}
               <div className="shrink-0 border-t border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3 pb-safe">
                 <div className="max-w-2xl mx-auto">
                   <button
@@ -403,12 +346,12 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                     {isSubmitting ? (
                       <>
                         <RefreshCw className="w-5 h-5 animate-spin" />
-                        <span>送信中...</span>
+                        <span>{t.contactSubmittingBtn}</span>
                       </>
                     ) : (
                       <>
                         <Send className="w-5 h-5" />
-                        <span>送信する</span>
+                        <span>{t.contactSubmitBtn}</span>
                       </>
                     )}
                   </button>

@@ -42,13 +42,40 @@ const VALID_ACCOUNTS = [
   "支払手数料", "租税公課", "損害保険料", "雑費"
 ];
 
+type SupportedLanguage = 'ja' | 'en' | 'ko' | 'zh';
+
+function normalizeLanguage(raw: unknown): SupportedLanguage {
+  if (raw === 'en' || raw === 'ko' || raw === 'zh') return raw;
+  return 'ja';
+}
+
+function getLanguageOutputInstruction(lang: SupportedLanguage): string {
+  switch (lang) {
+    case 'en':
+      return 'Write `description` and `explanation` in clear, concise English. IMPORTANT: `debitAccount` and `creditAccount` MUST still be chosen verbatim from the Japanese VALID_ACCOUNTS list above.';
+    case 'ko':
+      return '`description`과 `explanation`은 자연스럽고 간결한 한국어로 작성하세요. 중요: `debitAccount`와 `creditAccount`는 반드시 위의 일본어 VALID_ACCOUNTS 목록에서 정확히 일치하는 항목을 선택하세요.';
+    case 'zh':
+      return '请使用自然简洁的简体中文撰写 `description` 和 `explanation`。重要：`debitAccount` 和 `creditAccount` 必须严格从上述日语 VALID_ACCOUNTS 列表中原样选取。';
+    default:
+      return '`description` と `explanation` は簡潔で自然な日本語で記載してください。`debitAccount` と `creditAccount` は必ず上記 VALID_ACCOUNTS リストから厳密に選んでください。';
+  }
+}
+
 // Fallback smart rule engine for text prompt
-function fallbackSuggestJournal(prompt: string, todayStr: string) {
+function fallbackSuggestJournal(prompt: string, todayStr: string, lang: SupportedLanguage = 'ja') {
   let debitAccount = "消耗品費";
   let creditAccount = "現金";
   let amount = 0;
-  let description = prompt.slice(0, 40).trim();
-  let explanation = "キーワード解析による自動仕訳提案です。必要に応じて科目をご確認ください。";
+  const description = prompt.slice(0, 40).trim();
+  let explanation =
+    lang === 'en'
+      ? 'Rule-based draft entry. Please verify the accounts and amount.'
+      : lang === 'ko'
+        ? '키워드 분석 기반 자동 분개 제안입니다. 계정과목과 금액을 확인해 주세요.'
+        : lang === 'zh'
+          ? '基于关键词自动生成的分录草稿，请核对科目与金额。'
+          : 'キーワード解析による自動仕訳提案です。必要に応じて科目をご確認ください。';
 
   // 日付の抽出 (YYYY-MM-DD, YYYY/MM/DD, YYYY年MM月DD日)
   let extractedDate = todayStr;
@@ -66,7 +93,7 @@ function fallbackSuggestJournal(prompt: string, todayStr: string) {
   textForAmount = textForAmount.replace(/\d{1,2}月\d{1,2}日/, '');
 
   // 明示的な「円」が付いている数字を最優先検索
-  const yenMatch = textForAmount.match(/(?:[¥￥]\s*)?(\d{1,3}(?:,\d{3})+|\d+)\s*円/);
+  const yenMatch = textForAmount.match(/(?:[¥￥]\s*)?(\d{1,3}(?:,\d{3})+|\d+)\s*(?:円|yen|jpy|엔|日元)/i);
   if (yenMatch) {
     amount = parseInt(yenMatch[1].replace(/,/g, ''), 10);
   } else {
@@ -89,40 +116,65 @@ function fallbackSuggestJournal(prompt: string, todayStr: string) {
     }
   }
 
-  // 科目・勘定推測
+  // 科目・勘定推測（日英韓中の主要キーワード対応）
   const p = prompt.toLowerCase();
-  if (p.includes("売上") || p.includes("報酬") || p.includes("入金") || p.includes("振込") || p.includes("受取") || p.includes("請求")) {
+  if (
+    p.includes("売上") || p.includes("報酬") || p.includes("入金") || p.includes("振込") || p.includes("受取") || p.includes("請求") ||
+    p.includes("invoice") || p.includes("revenue") || p.includes("sales") || p.includes("received") ||
+    p.includes("매출") || p.includes("입금") || p.includes("收款") || p.includes("营收") || p.includes("销售")
+  ) {
     debitAccount = "普通預金";
     creditAccount = "売上";
-    explanation = "売上・収入取引として分類しました。確定申告の総収入金額に加算されます。";
-  } else if (p.includes("タクシー") || p.includes("電車") || p.includes("バス") || p.includes("suica") || p.includes("切符") || p.includes("交通") || p.includes("運賃") || p.includes("新幹線")) {
+    if (lang === 'ja') explanation = "売上・収入取引として分類しました。確定申告の総収入金額に加算されます。";
+  } else if (
+    p.includes("タクシー") || p.includes("電車") || p.includes("バス") || p.includes("suica") || p.includes("切符") || p.includes("交通") || p.includes("運賃") || p.includes("新幹線") ||
+    p.includes("train") || p.includes("taxi") || p.includes("transit") || p.includes("지하철") || p.includes("택시") || p.includes("交通费") || p.includes("电车")
+  ) {
     debitAccount = "旅費交通費";
     creditAccount = "現金";
-    explanation = "事業用の移動・交通費として記帳しました。領収書または乗車履歴を保管してください。";
-  } else if (p.includes("カフェ") || p.includes("スタバ") || p.includes("喫茶") || p.includes("接待") || p.includes("お茶") || p.includes("会食") || p.includes("懇親会")) {
+    if (lang === 'ja') explanation = "事業用の移動・交通費として記帳しました。領収書または乗車履歴を保管してください。";
+  } else if (
+    p.includes("カフェ") || p.includes("スタバ") || p.includes("喫茶") || p.includes("接待") || p.includes("お茶") || p.includes("会食") || p.includes("懇親会") ||
+    p.includes("cafe") || p.includes("coffee") || p.includes("dinner") || p.includes("카페") || p.includes("접대") || p.includes("咖啡") || p.includes("招待")
+  ) {
     debitAccount = "接待交際費";
     creditAccount = "現金";
-    explanation = "取引先との打合せ・接待費として記帳しました。同席者や目的をメモしておくと安心です。";
-  } else if (p.includes("家賃") || p.includes("オフィス") || p.includes("事務所") || p.includes("賃料")) {
+    if (lang === 'ja') explanation = "取引先との打合せ・接待費として記帳しました。同席者や目的をメモしておくと安心です。";
+  } else if (
+    p.includes("家賃") || p.includes("オフィス") || p.includes("事務所") || p.includes("賃料") ||
+    p.includes("rent") || p.includes("office") || p.includes("임차료") || p.includes("월세") || p.includes("房租")
+  ) {
     debitAccount = "地代家賃";
     creditAccount = "普通預金";
-    explanation = "地代家賃として記帳しました。自宅兼オフィスの場合は決算時に家事按分を適用できます。";
-  } else if (p.includes("電気") || p.includes("水道") || p.includes("ガス") || p.includes("光熱")) {
+    if (lang === 'ja') explanation = "地代家賃として記帳しました。自宅兼オフィスの場合は決算時に家事按分を適用できます。";
+  } else if (
+    p.includes("電気") || p.includes("水道") || p.includes("ガス") || p.includes("光熱") ||
+    p.includes("electricity") || p.includes("utilities") || p.includes("수도") || p.includes("전기") || p.includes("水电")
+  ) {
     debitAccount = "水道光熱費";
     creditAccount = "普通預金";
-    explanation = "水道光熱費として記帳しました。事業使用割合に応じて家事按分が可能です。";
-  } else if (p.includes("スマホ") || p.includes("携帯") || p.includes("ネット") || p.includes("wi-fi") || p.includes("通信") || p.includes("プロバイダ") || p.includes("サーバー")) {
+    if (lang === 'ja') explanation = "水道光熱費として記帳しました。事業使用割合に応じて家事按分が可能です。";
+  } else if (
+    p.includes("スマホ") || p.includes("携帯") || p.includes("ネット") || p.includes("wi-fi") || p.includes("通信") || p.includes("プロバイダ") || p.includes("サーバー") ||
+    p.includes("server") || p.includes("cloud") || p.includes("internet") || p.includes("서버") || p.includes("통신") || p.includes("服务器") || p.includes("云")
+  ) {
     debitAccount = "通信費";
     creditAccount = "普通預金";
-    explanation = "通信費として記帳しました。仕事で使用する割合分を経費計上できます。";
-  } else if (p.includes("ペン") || p.includes("ノート") || p.includes("文房具") || p.includes("コピー紙") || p.includes("事務用品") || p.includes("文具")) {
+    if (lang === 'ja') explanation = "通信費として記帳しました。仕事で使用する割合分を経費計上できます。";
+  } else if (
+    p.includes("ペン") || p.includes("ノート") || p.includes("文房具") || p.includes("コピー紙") || p.includes("事務用品") || p.includes("文具") ||
+    p.includes("stationery") || p.includes("notebook") || p.includes("문구") || p.includes("文具") || p.includes("办公用品")
+  ) {
     debitAccount = "事務用品費";
     creditAccount = "現金";
-    explanation = "事務用品・文房具購入費用として記帳しました。";
-  } else if (p.includes("生活費") || p.includes("プライベート") || p.includes("自分") || p.includes("財布")) {
+    if (lang === 'ja') explanation = "事務用品・文房具購入費用として記帳しました。";
+  } else if (
+    p.includes("生活費") || p.includes("プライベート") || p.includes("自分") || p.includes("財布") ||
+    p.includes("personal") || p.includes("생활비") || p.includes("个人")
+  ) {
     debitAccount = "事業主貸";
     creditAccount = "普通預金";
-    explanation = "事業用口座から個人の生活費へ引き出した取引（事業主貸）として記帳しました。";
+    if (lang === 'ja') explanation = "事業用口座から個人の生活費へ引き出した取引（事業主貸）として記帳しました。";
   }
 
   return {
@@ -130,14 +182,22 @@ function fallbackSuggestJournal(prompt: string, todayStr: string) {
     debitAccount,
     creditAccount,
     amount: amount > 0 ? amount : 5000,
-    description: description || "取引仕訳",
+    description: description || (lang === 'en' ? 'Journal Entry' : lang === 'ko' ? '거래 분개' : lang === 'zh' ? '交易分录' : '取引仕訳'),
     explanation
   };
 }
 
 // Fallback file journal parser
-function fallbackParseFileJournal(fileName: string, textData: string | undefined, todayStr: string) {
+function fallbackParseFileJournal(fileName: string, textData: string | undefined, todayStr: string, lang: SupportedLanguage = 'ja') {
   const entries: any[] = [];
+  const defaultExplanation =
+    lang === 'en'
+      ? 'Extracted draft entry from uploaded document.'
+      : lang === 'ko'
+        ? '업로드된 서류에서 추출한 분개 후보입니다.'
+        : lang === 'zh'
+          ? '从上传凭证中自动提取的分录草稿。'
+          : 'ファイル内容から抽出した仕訳です。';
 
   if (textData) {
     const lines = textData.split('\n').filter(l => l.trim().length > 0);
@@ -166,13 +226,14 @@ function fallbackParseFileJournal(fileName: string, textData: string | undefined
       });
 
       if (lineAmount > 0) {
+        const isRev = line.includes("売上") || line.includes("入金") || line.includes("報酬") || /sales|revenue|invoice/i.test(line);
         entries.push({
           date: lineDate,
-          debitAccount: (line.includes("売上") || line.includes("入金") || line.includes("報酬")) ? "普通預金" : "消耗品費",
-          creditAccount: (line.includes("売上") || line.includes("入金") || line.includes("報酬")) ? "売上" : "現金",
+          debitAccount: isRev ? "普通預金" : "消耗品費",
+          creditAccount: isRev ? "売上" : "現金",
           amount: lineAmount,
-          description: lineDesc || line.slice(0, 30).trim() || `Excel取引 ${idx + 1}`,
-          explanation: "ファイル内容から抽出した仕訳です。"
+          description: lineDesc || line.slice(0, 30).trim() || `Row ${idx + 1}`,
+          explanation: defaultExplanation
         });
       }
     });
@@ -188,14 +249,14 @@ function fallbackParseFileJournal(fileName: string, textData: string | undefined
         extractedAmount = candidates[0];
       }
     }
-    
+
     entries.push({
       date: todayStr,
       debitAccount: "消耗品費",
       creditAccount: "事業主借",
       amount: extractedAmount,
-      description: `${fileName.replace(/\.[^/.]+$/, "")} 読み込み取引`,
-      explanation: "書類から抽出された仕訳候補です。必要に応じて科目や金額・日付をご確認ください。"
+      description: `${fileName.replace(/\.[^/.]+$/, "")}`,
+      explanation: defaultExplanation
     });
   }
 
@@ -231,12 +292,13 @@ async function callGeminiWithFallback(ai: GoogleGenAI, contents: any, systemInst
 
 // Endpoint for AI bookkeeping suggestion
 app.post("/api/suggest-journal", async (req, res) => {
-  const { prompt, currentDate } = req.body;
+  const { prompt, currentDate, language } = req.body;
   if (!prompt) {
     return res.status(400).json({ error: "テキストを入力してください" });
   }
 
   const todayStr = currentDate || new Date().toISOString().split('T')[0];
+  const lang = normalizeLanguage(language);
 
   try {
     const ai = getAiClient();
@@ -252,11 +314,13 @@ app.post("/api/suggest-journal", async (req, res) => {
    - テキスト内に記載されている日付（例: 2026/06/18 -> 2026-06-18）を抽出してください。日付が記載されていない場合のみ本日の日付「${todayStr}」にしてください。
 3. 勘定科目の選定:
    - 借方(debitAccount)と貸方(creditAccount)は、必ず以下のリストから最も適切なものを厳密に選んでください:
-   勘定科目リスト: [${VALID_ACCOUNTS.join(", ")}]
-4. 摘要(description):
-   - 取引先、具体品名、用途が明確にわかる簡潔で自然な日本語（例: セブンイレブン ノート・文房具購入代金）にしてください。
-5. 解説(explanation):
-   - 勘定科目の選定理由や節税・経費処理のアドバイスを1〜2文で丁寧に記載してください。
+   VALID_ACCOUNTS: [${VALID_ACCOUNTS.join(", ")}]
+4. 出力言語ルール:
+   - ${getLanguageOutputInstruction(lang)}
+5. 摘要(description):
+   - 取引先、具体品名、用途が明確にわかる簡潔な表現にしてください。
+6. 解説(explanation):
+   - 勘定科目の選定理由や経費処理のアドバイスを1〜2文で丁寧に記載してください。
 `;
 
     const schema = {
@@ -281,19 +345,20 @@ app.post("/api/suggest-journal", async (req, res) => {
 
   } catch (error: any) {
     console.warn("AI suggest Gemini call failed, using rule fallback:", error.message);
-    const journal = fallbackSuggestJournal(prompt, todayStr);
+    const journal = fallbackSuggestJournal(prompt, todayStr, lang);
     return res.json({ success: true, journal, fallback: true });
   }
 });
 
 // Endpoint for PDF / Image / Excel Document Journal Extraction
 app.post("/api/parse-file-journal", async (req, res) => {
-  const { fileData, fileName, mimeType, textData, currentDate } = req.body;
+  const { fileData, fileName, mimeType, textData, currentDate, language } = req.body;
   if (!fileData && !textData) {
     return res.status(400).json({ error: "ファイルデータまたは解析用テキストが見つかりません。" });
   }
 
   const todayStr = currentDate || new Date().toISOString().split('T')[0];
+  const lang = normalizeLanguage(language);
 
   try {
     const ai = getAiClient();
@@ -304,12 +369,14 @@ app.post("/api/parse-file-journal", async (req, res) => {
 【数値・金額・消費税の読み取り厳格ルール】
 1. 領収書・レシート・請求書・Excel明細から、【実際の合計金額（税込支払額または合計金額）】を絶対に読み落とさずに抽出してください。
    - 「10%」「8%」「2026年」「6月」などのパーセント数値や年号・日付数値を取引金額として誤検知しないでください。
-2. 書類に「消費税額」「内消費税」などの記載がある場合、摘要(description)の末尾に「（内消費税◯◯円）」と付記するか、可能であれば記載金額を正確に抽出してください。
+2. 書類に「消費税額」「内消費税」などの記載がある場合、摘要(description)の末尾に内消費税額を付記してください。
 3. レシート1枚・請求書1通につき合計金額ベースの仕訳を1件作成してください（個別内訳品目と合計金額を二重カウントしないでください）。
 4. 日付は書類に印字された日付（例: 2026年3月15日, R8.3.15 -> 2026-03-15）を正しく読み取ってください。不明な場合は「${todayStr}」にしてください。
 5. 勘定科目は必ずリスト内から一言一句一致するものを選んでください:
-[${VALID_ACCOUNTS.join(", ")}]
-6. 摘要(description)には店名・取引先（例: セブンイレブン、Amazon、タクシー、飲食店等）および購入品目を分かりやすく明記してください。
+VALID_ACCOUNTS: [${VALID_ACCOUNTS.join(", ")}]
+6. 出力言語ルール:
+   - ${getLanguageOutputInstruction(lang)}
+7. 摘要(description)には店名・取引先および購入品目を分かりやすく明記してください。
 `;
 
     const contents: any[] = [];
@@ -364,7 +431,7 @@ app.post("/api/parse-file-journal", async (req, res) => {
 
   } catch (error: any) {
     console.warn("File parse Gemini call failed, using rule fallback:", error.message);
-    const fallbackEntries = fallbackParseFileJournal(fileName || 'document', textData, todayStr);
+    const fallbackEntries = fallbackParseFileJournal(fileName || 'document', textData, todayStr, lang);
     return res.json({ success: true, entries: fallbackEntries, fallback: true });
   }
 });
