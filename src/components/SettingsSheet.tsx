@@ -22,8 +22,9 @@ import {
   Lock,
   RotateCcw,
   BarChart3,
+  AlertTriangle,
 } from 'lucide-react';
-import { AppTheme, UserSettings } from '../types';
+import { AppTheme, ResetBackupSnapshot, UserSettings } from '../types';
 import { playFeedback } from '../utils/soundEngine';
 import { LANGUAGE_OPTIONS, useI18n } from '../i18n/translations';
 
@@ -43,6 +44,10 @@ interface SettingsSheetProps {
   onTriggerJsonImport: () => void;
   onOpenAoShiro: () => void;
   onResetDefault: () => void;
+  onClearAllEntries: () => void;
+  resetBackup: ResetBackupSnapshot | null;
+  onRestoreResetBackup: () => void;
+  entriesCount: number;
   selectedFiscalYear: string;
   availableFiscalYears: string[];
   carriedOverYears: string[];
@@ -75,6 +80,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   onTriggerJsonImport,
   onOpenAoShiro,
   onResetDefault,
+  onClearAllEntries,
+  resetBackup,
+  onRestoreResetBackup,
+  entriesCount,
   selectedFiscalYear,
   availableFiscalYears,
   carriedOverYears,
@@ -82,11 +91,13 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   onUndoYearEndClosing,
   onUndoAllCarryForward,
 }) => {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [closingYear, setClosingYear] = useState<string>(
     selectedFiscalYear !== 'all' ? selectedFiscalYear : availableFiscalYears[0] || String(new Date().getFullYear())
   );
   const [confirmClosing, setConfirmClosing] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmResetSample, setConfirmResetSample] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -96,6 +107,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           : availableFiscalYears[0] || String(new Date().getFullYear())
       );
       setConfirmClosing(false);
+      setConfirmClearAll(false);
+      setConfirmResetSample(false);
     }
   }, [isOpen, selectedFiscalYear, availableFiscalYears]);
 
@@ -743,7 +756,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="pt-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -751,23 +764,181 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       onClose();
                       onOpenAoShiro();
                     }}
-                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-muted)] text-xs font-medium text-[var(--app-text-secondary)] flex items-center justify-center gap-1.5 tap-scale cursor-pointer"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-muted)] text-xs font-medium text-[var(--app-text-secondary)] flex items-center justify-center gap-1.5 tap-scale cursor-pointer"
                   >
                     <HelpCircle className="w-4 h-4 shrink-0" />
                     <span>{t.aoShiroGuideBtn}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playFeedback('tap');
-                      onClose();
-                      onResetDefault();
-                    }}
-                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-muted)] text-xs font-medium text-[var(--app-text-secondary)] flex items-center justify-center gap-1.5 tap-scale cursor-pointer"
-                  >
-                    <RefreshCw className="w-4 h-4 shrink-0" />
-                    <span>{t.resetSampleBtn}</span>
-                  </button>
+                </div>
+              </section>
+
+              {/* セクション8: データ初期化・復元（誤操作防止の2段階確認＋自動バックアップ復元） */}
+              <section className="space-y-3">
+                <h3 className="text-xs font-semibold tracking-wider text-[var(--app-text-muted)] px-1 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'en'
+                      ? 'Data Reset & Recovery'
+                      : lang === 'ko'
+                        ? '데이터 초기화 · 복원'
+                        : lang === 'zh'
+                          ? '数据初始化与恢复'
+                          : 'データ初期化・復元'}
+                  </span>
+                </h3>
+
+                <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)] p-3.5 space-y-2.5">
+                  {/* 初期化・リセット前の自動バックアップ復元カード */}
+                  {resetBackup && (
+                    <div
+                      className="rounded-xl p-3 border space-y-2"
+                      style={{
+                        backgroundColor: 'var(--app-sage-bg)',
+                        borderColor: 'var(--app-sage-border)',
+                      }}
+                    >
+                      <div className="text-xs font-bold leading-snug" style={{ color: 'var(--app-sage)' }}>
+                        {lang === 'en'
+                          ? `Previous data backed up (${resetBackup.count} entries · ${resetBackup.savedAt})`
+                          : lang === 'ko'
+                            ? `초기화 전 데이터가 보관되어 있습니다 (${resetBackup.count}건 · ${resetBackup.savedAt})`
+                            : lang === 'zh'
+                              ? `已自动保留初始化前的数据（${resetBackup.count} 笔 · ${resetBackup.savedAt}）`
+                              : `初期化前のデータを復元できます（${resetBackup.count}件 · ${resetBackup.savedAt}保存）`}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onRestoreResetBackup();
+                          onClose();
+                        }}
+                        className="w-full min-h-[38px] px-3 rounded-lg bg-[var(--app-surface)] border border-[var(--app-sage-border)] text-xs font-bold flex items-center justify-center gap-1.5 tap-scale cursor-pointer"
+                        style={{ color: 'var(--app-sage)' }}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {lang === 'en'
+                            ? 'Restore Data Before Reset'
+                            : lang === 'ko'
+                              ? '초기화 전 상태로 복원하기'
+                              : lang === 'zh'
+                                ? '恢复初始化前的数据'
+                                : '初期化前の状態に復元する'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-[var(--app-text-muted)] leading-relaxed">
+                    {lang === 'en'
+                      ? 'Clearing or resetting automatically saves a recovery snapshot so you can restore your data anytime if triggered by mistake.'
+                      : lang === 'ko'
+                        ? '초기화 실행 시 직전 데이터가 자동 백업되므로, 실수로 눌러도 언제든 복원할 수 있습니다.'
+                        : lang === 'zh'
+                          ? '执行清空或重置时会自动保留快照，即使误操作也能随时一键恢复。'
+                          : '初期化を実行しても直前の仕訳データは自動退避されるため、間違えて押した場合もここから復元できます。'}
+                  </p>
+
+                  {/* サンプルデータへ戻す（2段階確認） */}
+                  {!confirmResetSample ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playFeedback('tap');
+                        setConfirmClearAll(false);
+                        setConfirmResetSample(true);
+                      }}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-muted)] text-xs font-semibold text-[var(--app-text-secondary)] flex items-center justify-center gap-1.5 tap-scale cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.resetSampleBtn}</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmResetSample(false);
+                          onResetDefault();
+                          onClose();
+                        }}
+                        className="flex-1 min-h-[42px] px-3 rounded-xl bg-[var(--app-accent)] text-[var(--app-accent-text)] text-xs font-bold flex items-center justify-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {lang === 'en'
+                            ? 'Confirm Sample Reset'
+                            : lang === 'ko'
+                              ? '샘플 데이터로 복구'
+                              : lang === 'zh'
+                                ? '确认恢复示例数据'
+                                : '本当にサンプルへ戻す'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playFeedback('tap');
+                          setConfirmResetSample(false);
+                        }}
+                        className="min-h-[42px] px-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-medium text-[var(--app-text-secondary)] tap-scale cursor-pointer whitespace-nowrap"
+                      >
+                        {t.cancelBtn}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 全取引を初期化（設定内限定・2段階確認） */}
+                  {!confirmClearAll ? (
+                    <button
+                      type="button"
+                      disabled={entriesCount === 0}
+                      onClick={() => {
+                        playFeedback('tap');
+                        setConfirmResetSample(false);
+                        setConfirmClearAll(true);
+                      }}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[var(--app-clay-border)] bg-[var(--app-surface)] hover:bg-[var(--app-clay-bg)] disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold flex items-center justify-center gap-1.5 tap-scale cursor-pointer"
+                      style={{ color: 'var(--app-clay)' }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.clearAllBtn}</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmClearAll(false);
+                          onClearAllEntries();
+                          onClose();
+                        }}
+                        className="flex-1 min-h-[42px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: 'var(--app-clay)' }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {lang === 'en'
+                            ? `Clear All (${entriesCount})`
+                            : lang === 'ko'
+                              ? `전체 초기화 실행 (${entriesCount}건)`
+                              : lang === 'zh'
+                                ? `确认清空全部 (${entriesCount}笔)`
+                                : `本当に全${entriesCount}件を初期化する`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playFeedback('tap');
+                          setConfirmClearAll(false);
+                        }}
+                        className="min-h-[42px] px-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-medium text-[var(--app-text-secondary)] tap-scale cursor-pointer whitespace-nowrap"
+                      >
+                        {t.cancelBtn}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </section>
             </div>

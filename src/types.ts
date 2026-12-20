@@ -174,3 +174,10 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   language: 'ja',
   showIncomeChart: true,
 };
+
+export interface ResetBackupSnapshot {
+  entries: JournalEntry[];
+  savedAt: string;
+  action: 'clear' | 'sample';
+  count: number;
+}

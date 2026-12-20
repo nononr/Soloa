@@ -178,7 +178,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
       {/* PAGE 4: BALANCE SHEET (Official Blue Return Format) */}
       <section className="mb-6 print-page-break pt-4">
         <h2 className="text-lg font-bold border-b-2 border-slate-900 pb-1 mb-3">
-          3. 貸借対照表（青色申告決算書様式）
+          3. 貸借対照表
         </h2>
         <div className="grid grid-cols-2 gap-6">
           <div>

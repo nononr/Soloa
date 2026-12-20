@@ -36,7 +36,7 @@ import {
   FileSpreadsheet as ExcelIcon,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { JournalEntry, StoredDocument, UserSettings, ACCOUNT_LIST } from './types';
+import { JournalEntry, ResetBackupSnapshot, StoredDocument, UserSettings, ACCOUNT_LIST } from './types';
 import {
   buildBlueReturnBsRows,
   calculateReport,
@@ -132,10 +132,26 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   // In-app preview modal for stored documents
   const [previewDoc, setPreviewDoc] = useState<StoredDocument | null>(null);
 
-  // Undo toast after soft-delete
+  // Persistent pre-reset backup snapshot so accidental clear/reset can always be restored
+  const [resetBackup, setResetBackup] = useState<ResetBackupSnapshot | null>(() => {
+    try {
+      const raw = localStorage.getItem('kakutei_reset_backup_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as ResetBackupSnapshot;
+        if (parsed && Array.isArray(parsed.entries) && parsed.entries.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore corrupted backup
+    }
+    return null;
+  });
+
+  // Undo toast after soft-delete or reset
   const [undoToast, setUndoToast] = useState<{
     id: string;
-    kind: 'entry' | 'doc';
+    kind: 'entry' | 'doc' | 'reset';
     label: string;
   } | null>(null);
 
@@ -310,9 +326,22 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
   useEffect(() => {
     if (!undoToast) return;
-    const timer = setTimeout(() => setUndoToast(null), 5000);
+    const duration = undoToast.kind === 'reset' ? 10000 : 5000;
+    const timer = setTimeout(() => setUndoToast(null), duration);
     return () => clearTimeout(timer);
   }, [undoToast]);
+
+  useEffect(() => {
+    try {
+      if (resetBackup) {
+        localStorage.setItem('kakutei_reset_backup_v1', JSON.stringify(resetBackup));
+      } else {
+        localStorage.removeItem('kakutei_reset_backup_v1');
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [resetBackup]);
 
   useEffect(() => {
     localStorage.setItem('aoiro_journal_entries', JSON.stringify(entries));
@@ -635,7 +664,8 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   const handleUndoDelete = () => {
     if (!undoToast) return;
     if (undoToast.kind === 'entry') handleRestoreEntry(undoToast.id);
-    else handleRestoreDoc(undoToast.id);
+    else if (undoToast.kind === 'doc') handleRestoreDoc(undoToast.id);
+    else if (undoToast.kind === 'reset') handleRestoreFromResetBackup();
     setUndoToast(null);
   };
 
@@ -1016,13 +1046,59 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     reader.readAsText(file);
   };
 
+  const saveResetSnapshot = (action: 'clear' | 'sample') => {
+    const activeCount = entries.filter((e) => !e.deletedAt).length;
+    if (entries.length === 0) return;
+    setResetBackup({
+      entries,
+      savedAt: new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }),
+      action,
+      count: activeCount,
+    });
+  };
+
+  const handleClearAllEntries = () => {
+    saveResetSnapshot('clear');
+    setEntries([]);
+    setExpandedEntryId(null);
+    playFeedback('delete');
+    setUndoToast({
+      id: `reset-clear-${Date.now()}`,
+      kind: 'reset',
+      label: t.toastClearedAll,
+    });
+  };
+
   const resetToDefault = () => {
-    if (window.confirm(t.toastResetConfirm)) {
-      setEntries(INITIAL_ENTRIES);
-      setSelectedFiscalYear('2026');
-      setSelectedMonth('all');
-      showToast(t.toastResetSample);
-    }
+    saveResetSnapshot('sample');
+    setEntries(INITIAL_ENTRIES);
+    setSelectedFiscalYear('2026');
+    setSelectedMonth('all');
+    setExpandedEntryId(null);
+    playFeedback('tap');
+    setUndoToast({
+      id: `reset-sample-${Date.now()}`,
+      kind: 'reset',
+      label: t.toastResetSample,
+    });
+  };
+
+  const handleRestoreFromResetBackup = () => {
+    if (!resetBackup || resetBackup.entries.length === 0) return;
+    const restoredCount = resetBackup.count;
+    setEntries(resetBackup.entries);
+    setResetBackup(null);
+    setUndoToast(null);
+    playFeedback('restore');
+    const msg =
+      lang === 'en'
+        ? `Restored ${restoredCount} entries from before reset.`
+        : lang === 'ko'
+          ? `초기화 전 데이터(${restoredCount}건)를 복원했습니다.`
+          : lang === 'zh'
+            ? `已恢复初始化前的 ${restoredCount} 笔分录数据。`
+            : `初期化前のデータ（${restoredCount}件）を復元しました！`;
+    setToast({ message: msg, type: 'success' });
   };
 
   // --- FILTERED & GROUPED ENTRIES ---
@@ -1247,18 +1323,13 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center shrink-0">
             <span
               className="font-mono tabular-nums text-sm font-bold tracking-tight whitespace-nowrap"
               style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
             >
               {visual.sign}¥{entry.debitAmount.toLocaleString()}
             </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 text-[var(--app-text-muted)] transition-transform duration-200 shrink-0 ${
-                isExpanded ? 'rotate-180' : ''
-              }`}
-            />
           </div>
         </button>
 
@@ -1353,7 +1424,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     );
   };
 
-  // Compact desktop journal row — click row to smoothly expand details underneath
+  // Compact desktop journal row — click row to smoothly expand details & actions underneath
   const renderDesktopJournalRow = (entry: JournalEntry) => {
     const debitBadge = getAccountBadgeTheme(entry.debitAccount);
     const creditBadge = getAccountBadgeTheme(entry.creditAccount);
@@ -1370,15 +1441,8 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           className="hover:bg-[var(--app-surface-subtle)] transition-colors cursor-pointer"
           style={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
         >
-          <td className="py-2.5 px-3.5 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
-            <div className="inline-flex items-center gap-1.5">
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-[var(--app-text-muted)] transition-transform duration-200 shrink-0 ${
-                  isExpanded ? 'rotate-180' : ''
-                }`}
-              />
-              <span>{entry.date}</span>
-            </div>
+          <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
+            {entry.date}
           </td>
           <td className="py-2.5 px-2.5 whitespace-nowrap">
             <span
@@ -1418,7 +1482,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
               )}
             </div>
           </td>
-          <td className="py-2.5 px-3.5 max-w-xs">
+          <td className="py-2.5 px-4 max-w-md">
             <div className="text-[13px] font-medium text-[var(--app-text)] flex items-center gap-1.5 min-w-0">
               <span className="truncate">{entry.description}</span>
               {entry.isAiGenerated && (
@@ -1435,38 +1499,13 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
               )}
             </div>
           </td>
-          <td
-            className="py-2.5 px-2.5 text-center whitespace-nowrap"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="inline-flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => openQuickSheet('manual', entry)}
-                className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
-                title={t.editLabel}
-                aria-label={t.editLabel}
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteEntry(entry.id)}
-                className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] transition-colors cursor-pointer"
-                title={t.moveToTrashLabel}
-                aria-label={t.moveToTrashLabel}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </td>
         </tr>
 
         {/* Smoothly Expandable Detail Row */}
         <AnimatePresence initial={false}>
           {isExpanded && (
             <tr className="bg-[var(--app-surface-subtle)]">
-              <td colSpan={7} className="p-0 border-t border-[var(--app-border)]">
+              <td colSpan={6} className="p-0 border-t border-[var(--app-border)]">
                 <motion.div
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
@@ -1501,6 +1540,14 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
+                        onClick={() => openQuickSheet('manual', entry)}
+                        className="h-[34px] px-3 rounded-lg bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-xs inline-flex items-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>{t.editLabel}</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => jumpToLedgerAccount(visual.primaryAccount)}
                         className="h-[34px] px-3 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] font-semibold text-xs inline-flex items-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
                       >
@@ -1509,11 +1556,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => openQuickSheet('manual', entry)}
-                        className="h-[34px] px-3 rounded-lg bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-xs inline-flex items-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+                        onClick={() => handleDeleteEntry(entry.id)}
+                        className="h-[34px] w-[34px] rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] inline-flex items-center justify-center tap-scale cursor-pointer shrink-0"
+                        title={t.moveToTrashLabel}
+                        aria-label={t.moveToTrashLabel}
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>{t.editLabel}</span>
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -1592,8 +1640,14 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             >
               <div className="flex items-center justify-between gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-2xl bg-[var(--app-accent)] text-[var(--app-accent-text)] shadow-2xl border border-white/10">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Trash2 className="w-3.5 h-3.5 opacity-80 shrink-0" />
-                  <span className="text-xs sm:text-sm font-medium truncate">{t.movedToTrashToast}</span>
+                  {undoToast.kind === 'reset' ? (
+                    <RotateCcw className="w-3.5 h-3.5 opacity-85 shrink-0" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                  )}
+                  <span className="text-xs sm:text-sm font-medium truncate">
+                    {undoToast.kind === 'reset' ? undoToast.label : t.movedToTrashToast}
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -1950,8 +2004,8 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     <span className="sm:hidden truncate">{tab.mobileLabel}</span>
                     <span className="hidden sm:inline truncate">{tab.label}</span>
                     {'count' in tab && tab.count > 0 && (
-                      <span className="font-mono tabular-nums text-[10px] sm:text-xs font-semibold text-[var(--app-text-muted)] shrink-0">
-                        ({tab.count})
+                      <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--app-border)]/80 text-[10px] font-mono tabular-nums font-bold text-[var(--app-text-secondary)] shrink-0 leading-none">
+                        {tab.count}
                       </span>
                     )}
                   </span>
@@ -2189,19 +2243,18 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
-                              <th className="py-2.5 px-3.5 whitespace-nowrap">{t.thDate}</th>
+                              <th className="py-2.5 px-4 whitespace-nowrap">{t.thDate}</th>
                               <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thDebit}</th>
                               <th className="py-2.5 px-1 text-center w-6"></th>
                               <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thCredit}</th>
                               <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.thAmount}</th>
-                              <th className="py-2.5 px-3.5">{t.thDescription}</th>
-                              <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{t.thActions}</th>
+                              <th className="py-2.5 px-4">{t.thDescription}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[var(--app-border)]">
                             {filteredEntries.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="text-center py-12 text-xs text-[var(--app-text-muted)]">
+                                <td colSpan={6} className="text-center py-12 text-xs text-[var(--app-text-muted)]">
                                   {t.emptyJournalDesktop}
                                 </td>
                               </tr>
@@ -2218,19 +2271,6 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             ? t.balancedFooterNote
                             : t.unbalancedFooterNote(bsReport.balanceDiff.toLocaleString())}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(t.clearAllConfirm)) {
-                              setEntries([]);
-                              showToast(t.toastClearedAll, 'info');
-                            }
-                          }}
-                          className="font-semibold hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
-                          style={{ color: 'var(--app-clay)' }}
-                        >
-                          {t.clearAllBtn}
-                        </button>
                       </div>
                     </div>
                   </>
@@ -2272,13 +2312,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             <table className="w-full text-left border-collapse">
                               <thead>
                                 <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
-                                  <th className="py-2.5 px-3.5 whitespace-nowrap">{t.thDate}</th>
+                                  <th className="py-2.5 px-4 whitespace-nowrap">{t.thDate}</th>
                                   <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thDebit}</th>
                                   <th className="py-2.5 px-1 text-center w-6"></th>
                                   <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thCredit}</th>
                                   <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.thAmount}</th>
-                                  <th className="py-2.5 px-3.5">{t.thDescription}</th>
-                                  <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{t.thActions}</th>
+                                  <th className="py-2.5 px-4">{t.thDescription}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[var(--app-border)]">
@@ -2820,26 +2859,35 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 {/* MODE 1: SALES LEDGER (売上帳 — 売上/雑収入を正しく集計) */}
                 {ledgerMode === 'sales' && (
                   <div className="flex flex-col gap-3.5 sm:gap-4">
-                    <div className="app-card p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold tracking-wide text-[var(--app-text-muted)]">
-                          {t.blueAuxBook}
-                        </span>
-                        <h3 className="text-sm sm:text-base font-bold text-[var(--app-text)] mt-0.5">{t.salesLedgerTitle}</h3>
-                        <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] mt-0.5 leading-snug">
+                    <div className="app-card rounded-2xl p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-6">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight">
+                            {t.salesLedgerTitle}
+                          </h3>
+                          <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-muted)] text-[10px] font-semibold text-[var(--app-text-secondary)] whitespace-nowrap shrink-0">
+                            {t.blueAuxBook}
+                          </span>
+                        </div>
+                        <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] leading-relaxed">
                           {t.salesLedgerDesc}
                         </p>
                       </div>
-                      <div className="bg-[var(--app-surface-subtle)] px-4 py-3 rounded-xl border border-[var(--app-border)] sm:min-w-[190px] sm:text-right shrink-0">
-                        <span className="text-[11px] text-[var(--app-text-muted)] block whitespace-nowrap">{t.salesLedgerTotalLabel}</span>
+
+                      <div className="pt-3 sm:pt-0 border-t sm:border-t-0 sm:border-l border-[var(--app-border)] sm:pl-5 flex sm:flex-col items-baseline sm:items-end justify-between gap-2 shrink-0">
+                        <div className="flex flex-col sm:items-end gap-0.5">
+                          <span className="text-[11px] font-medium text-[var(--app-text-muted)] whitespace-nowrap">
+                            {t.salesLedgerTotalLabel}
+                          </span>
+                          <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
+                            {t.salesLedgerCount(salesEntries.length)}
+                          </span>
+                        </div>
                         <span
-                          className="text-lg sm:text-xl font-mono tabular-nums font-extrabold mt-0.5 block whitespace-nowrap"
+                          className="text-xl sm:text-2xl font-mono tabular-nums font-extrabold tracking-tight whitespace-nowrap"
                           style={{ color: 'var(--app-sage)' }}
                         >
                           ¥{salesNetTotal.toLocaleString()}
-                        </span>
-                        <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
-                          {t.salesLedgerCount(salesEntries.length)}
                         </span>
                       </div>
                     </div>
@@ -2901,26 +2949,35 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 {/* MODE 2: EXPENSE LEDGER (経費帳) */}
                 {ledgerMode === 'expense' && (
                   <div className="flex flex-col gap-3.5 sm:gap-4">
-                    <div className="app-card p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold tracking-wide text-[var(--app-text-muted)]">
-                          {t.blueAuxBook}
-                        </span>
-                        <h3 className="text-sm sm:text-base font-bold text-[var(--app-text)] mt-0.5">{t.expenseLedgerTitle}</h3>
-                        <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] mt-0.5 leading-snug">
+                    <div className="app-card rounded-2xl p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-6">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight">
+                            {t.expenseLedgerTitle}
+                          </h3>
+                          <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-muted)] text-[10px] font-semibold text-[var(--app-text-secondary)] whitespace-nowrap shrink-0">
+                            {t.blueAuxBook}
+                          </span>
+                        </div>
+                        <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] leading-relaxed">
                           {t.expenseLedgerDesc}
                         </p>
                       </div>
-                      <div className="bg-[var(--app-surface-subtle)] px-4 py-3 rounded-xl border border-[var(--app-border)] sm:min-w-[190px] sm:text-right shrink-0">
-                        <span className="text-[11px] text-[var(--app-text-muted)] block whitespace-nowrap">{t.expenseLedgerTotalLabel}</span>
+
+                      <div className="pt-3 sm:pt-0 border-t sm:border-t-0 sm:border-l border-[var(--app-border)] sm:pl-5 flex sm:flex-col items-baseline sm:items-end justify-between gap-2 shrink-0">
+                        <div className="flex flex-col sm:items-end gap-0.5">
+                          <span className="text-[11px] font-medium text-[var(--app-text-muted)] whitespace-nowrap">
+                            {t.expenseLedgerTotalLabel}
+                          </span>
+                          <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
+                            {t.expenseLedgerCount(expenseEntries.length)}
+                          </span>
+                        </div>
                         <span
-                          className="text-lg sm:text-xl font-mono tabular-nums font-extrabold mt-0.5 block whitespace-nowrap"
+                          className="text-xl sm:text-2xl font-mono tabular-nums font-extrabold tracking-tight whitespace-nowrap"
                           style={{ color: 'var(--app-clay)' }}
                         >
                           ¥{expenseNetTotal.toLocaleString()}
-                        </span>
-                        <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
-                          {t.expenseLedgerCount(expenseEntries.length)}
                         </span>
                       </div>
                     </div>
@@ -3412,6 +3469,10 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           onTriggerJsonImport={() => fileInputRef.current?.click()}
           onOpenAoShiro={() => setShowAoShiroModal(true)}
           onResetDefault={resetToDefault}
+          onClearAllEntries={handleClearAllEntries}
+          resetBackup={resetBackup}
+          onRestoreResetBackup={handleRestoreFromResetBackup}
+          entriesCount={activeEntries.length}
           selectedFiscalYear={selectedFiscalYear}
           availableFiscalYears={availableFiscalYears}
           carriedOverYears={carriedOverYears}

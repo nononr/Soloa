@@ -600,7 +600,7 @@ export function exportAllToCSV(entries: JournalEntry[], bsSourceEntries?: Journa
   output += '\r\n';
 
   // 3. 貸借対照表 (B/S) セクション（国税庁青色申告決算書 正式様式：左＝資産+事業主貸 / 右＝負債+事業主借+元入金+所得）
-  output += '=== 3. 貸借対照表 (Balance Sheet・青色申告決算書様式) ===\r\n';
+  output += '=== 3. 貸借対照表 ===\r\n';
   output += '資産の部,金額(円),負債・資本の部,金額(円)\r\n';
 
   const maxBsRows = Math.max(leftItems.length, rightItems.length);
