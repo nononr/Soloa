@@ -33,68 +33,68 @@ interface ChartCopy {
 
 const CHART_COPY: Record<AppLanguage, ChartCopy> = {
   ja: {
-    kicker: '収支グラフ · Cashflow Overview',
-    titleMonthly: (y) => `${y}年度 月別 収支推移`,
+    kicker: '収支グラフ',
+    titleMonthly: (y) => `${y}年度 収支推移`,
     titleYearly: '年度別 収支推移',
-    modeBar: '月別・収支',
-    modeCumulative: '累計推移',
+    modeBar: '月別',
+    modeCumulative: '累計',
     hideBtn: '非表示',
     legendRevenue: '売上',
     legendExpense: '経費',
     legendNet: '純利益',
-    netBalanceLabel: '収支差額',
+    netBalanceLabel: '収支',
     emptyText: '表示できる収支データがありません。仕訳を登録するとグラフが自動描画されます。',
-    tapMonthHint: '棒グラフをタップするとその月で絞り込めます',
+    tapMonthHint: '各月をタップして絞り込み',
     selectedMonthTag: '選択中',
-    resetMonthBtn: '通年に戻す',
+    resetMonthBtn: '通年へ',
   },
   en: {
-    kicker: 'Cashflow Chart · Income & Expenses',
-    titleMonthly: (y) => `FY ${y} Monthly Income & Expenses`,
-    titleYearly: 'Yearly Income & Expenses',
-    modeBar: 'By Period',
+    kicker: 'Cashflow Chart',
+    titleMonthly: (y) => `FY ${y} Cashflow`,
+    titleYearly: 'Yearly Cashflow',
+    modeBar: 'Monthly',
     modeCumulative: 'Cumulative',
     hideBtn: 'Hide',
     legendRevenue: 'Sales',
     legendExpense: 'Expenses',
-    legendNet: 'Net Income',
-    netBalanceLabel: 'Net Balance',
+    legendNet: 'Net',
+    netBalanceLabel: 'Net',
     emptyText: 'No revenue or expense data yet. Record entries to visualize your cashflow.',
-    tapMonthHint: 'Click or tap any month to filter entries',
+    tapMonthHint: 'Tap a month to filter',
     selectedMonthTag: 'Selected',
     resetMonthBtn: 'Full Year',
   },
   ko: {
-    kicker: '수지 그래프 · Cashflow Overview',
-    titleMonthly: (y) => `${y}년도 월별 수지 추이`,
+    kicker: '수지 그래프',
+    titleMonthly: (y) => `${y}년도 수지 추이`,
     titleYearly: '연도별 수지 추이',
-    modeBar: '기간별',
-    modeCumulative: '누적 추이',
+    modeBar: '월별',
+    modeCumulative: '누적',
     hideBtn: '숨기기',
     legendRevenue: '매출',
     legendExpense: '경비',
     legendNet: '순이익',
-    netBalanceLabel: '수지 차액',
+    netBalanceLabel: '수지',
     emptyText: '표시할 수지 데이터가 없습니다. 분개를 등록하면 그래프가 자동으로 그려집니다.',
-    tapMonthHint: '월 막대를 탭하면 해당 월로 필터링됩니다',
+    tapMonthHint: '월을 탭하여 필터링',
     selectedMonthTag: '선택됨',
-    resetMonthBtn: '연간 보기',
+    resetMonthBtn: '연간',
   },
   zh: {
-    kicker: '收支图表 · Cashflow Overview',
-    titleMonthly: (y) => `${y}年度 月度收支趋势`,
+    kicker: '收支图表',
+    titleMonthly: (y) => `${y}年度 收支趋势`,
     titleYearly: '年度收支趋势',
-    modeBar: '按月/年',
-    modeCumulative: '累计趋势',
+    modeBar: '月度',
+    modeCumulative: '累计',
     hideBtn: '隐藏',
-    legendRevenue: '营业收入',
-    legendExpense: '费用支出',
-    legendNet: '净利润',
-    netBalanceLabel: '收支结余',
+    legendRevenue: '收入',
+    legendExpense: '支出',
+    legendNet: '利润',
+    netBalanceLabel: '结余',
     emptyText: '暂无可显示的收支数据，登记分录后将自动生成图表。',
-    tapMonthHint: '点击或轻触任意月份柱条可筛选该月明细',
+    tapMonthHint: '轻触月份筛选明细',
     selectedMonthTag: '已选',
-    resetMonthBtn: '查看全年',
+    resetMonthBtn: '全年',
   },
 };
 
@@ -113,8 +113,7 @@ function formatCompactYen(value: number, lang: AppLanguage): string {
     const formatted = man >= 100 || Number.isInteger(man) ? Math.round(man).toString() : man.toFixed(1);
     return `${sign}¥${formatted}${manUnit}`;
   }
-  if (abs >= 1_000) return `${sign}¥${(abs / 1_000).toFixed(1)}k`;
-  return `${sign}¥${abs}`;
+  return `${sign}¥${abs.toLocaleString()}`;
 }
 
 export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
@@ -158,13 +157,13 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
     return series[0];
   }, [series, hoveredKey, selectedFiscalYear, selectedMonth]);
 
-  // SVG Layout geometry
+  // SVG Layout geometry (compact aspect ratio for mobile & desktop)
   const W = 680;
-  const H = 228;
+  const H = 200;
   const padL = 56;
-  const padR = 16;
-  const padT = 16;
-  const padB = 30;
+  const padR = 14;
+  const padT = 14;
+  const padB = 26;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -215,7 +214,9 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
 
   const formatBucketTitle = (b: CashflowBucket) => {
     if (selectedFiscalYear !== 'all') {
-      return `${selectedFiscalYear} ${t.monthLabel(Number(b.key))}`;
+      if (lang === 'en') return `${t.monthLabel(Number(b.key))} ${selectedFiscalYear}`;
+      if (lang === 'ko') return `${selectedFiscalYear}년 ${Number(b.key)}월`;
+      return `${selectedFiscalYear}年${Number(b.key)}月`;
     }
     return t.fiscalYearSuffix(b.key);
   };
@@ -233,50 +234,45 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6 }}
       transition={{ duration: 0.22 }}
-      className="app-card rounded-2xl p-4 sm:p-6 flex flex-col gap-4"
+      className="app-card rounded-2xl p-3.5 sm:p-5 flex flex-col gap-3"
       aria-label={selectedFiscalYear === 'all' ? copy.titleYearly : copy.titleMonthly(selectedFiscalYear)}
     >
       {/* Header Row */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="text-[11px] uppercase font-bold tracking-wider text-[var(--app-text-muted)] block">
-            {copy.kicker}
-          </span>
-          <h3 className="font-bold text-[var(--app-text)] text-base mt-0.5 flex items-center gap-2 flex-wrap">
-            <span>
-              {selectedFiscalYear === 'all' ? copy.titleYearly : copy.titleMonthly(selectedFiscalYear)}
-            </span>
-            {selectedFiscalYear !== 'all' && selectedMonth !== 'all' && onSelectMonth && (
-              <button
-                type="button"
-                onClick={() => {
-                  playFeedback('tap');
-                  onSelectMonth('all');
-                }}
-                className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
-              >
-                {copy.resetMonthBtn}
-              </button>
-            )}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex items-center gap-2 flex-wrap">
+          <h3 className="font-bold text-[var(--app-text)] text-xs sm:text-sm whitespace-nowrap">
+            {selectedFiscalYear === 'all' ? copy.titleYearly : copy.titleMonthly(selectedFiscalYear)}
           </h3>
+          {selectedFiscalYear !== 'all' && selectedMonth !== 'all' && onSelectMonth && (
+            <button
+              type="button"
+              onClick={() => {
+                playFeedback('tap');
+                onSelectMonth('all');
+              }}
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] whitespace-nowrap cursor-pointer"
+            >
+              {copy.resetMonthBtn}
+            </button>
+          )}
         </div>
 
         {/* Mode Toggle + Hide Button */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex items-center bg-[var(--app-surface-muted)] p-1 rounded-xl border border-[var(--app-border)] text-xs font-semibold">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="inline-flex items-center bg-[var(--app-surface-muted)] p-0.5 rounded-lg border border-[var(--app-border)] text-[11px] font-semibold">
             <button
               type="button"
               onClick={() => {
                 playFeedback('tap');
                 setChartMode('bar');
               }}
-              className={`min-h-[34px] px-2.5 rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              className={`h-[28px] px-2 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
                 chartMode === 'bar'
                   ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs border border-[var(--app-border)]'
                   : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
               }`}
             >
-              <BarChart3 className="w-3.5 h-3.5" />
+              <BarChart3 className="w-3 h-3" />
               <span>{copy.modeBar}</span>
             </button>
             <button
@@ -285,13 +281,13 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                 playFeedback('tap');
                 setChartMode('cumulative');
               }}
-              className={`min-h-[34px] px-2.5 rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              className={`h-[28px] px-2 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
                 chartMode === 'cumulative'
                   ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs border border-[var(--app-border)]'
                   : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
               }`}
             >
-              <TrendingUp className="w-3.5 h-3.5" />
+              <TrendingUp className="w-3 h-3" />
               <span>{copy.modeCumulative}</span>
             </button>
           </div>
@@ -302,7 +298,7 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
               playFeedback('tap');
               onHide();
             }}
-            className="min-h-[42px] px-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)] text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer"
+            className="h-[32px] px-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)] text-[11px] font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1 whitespace-nowrap tap-scale cursor-pointer"
             title={copy.hideBtn}
             aria-label={copy.hideBtn}
           >
@@ -313,41 +309,41 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
       </div>
 
       {!hasAnyData ? (
-        <div className="rounded-xl bg-[var(--app-surface-subtle)] border border-dashed border-[var(--app-border)] py-10 px-4 text-center text-xs sm:text-sm text-[var(--app-text-muted)]">
+        <div className="rounded-xl bg-[var(--app-surface-subtle)] border border-dashed border-[var(--app-border)] py-8 px-4 text-center text-xs text-[var(--app-text-muted)]">
           {copy.emptyText}
         </div>
       ) : (
         <>
-          {/* Active Bucket Inspection Strip (mobile-friendly tooltip replacement) */}
+          {/* Active Bucket Inspection Strip (compact single/two-row strip without awkward wrapping) */}
           {focusedBucket && (
-            <div className="rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 font-bold text-[var(--app-text)]">
-                <Calendar className="w-3.5 h-3.5 text-[var(--app-text-muted)]" />
+            <div className="rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--app-text)] whitespace-nowrap">
+                <Calendar className="w-3 h-3 text-[var(--app-text-muted)]" />
                 <span className="font-mono tabular-nums">{formatBucketTitle(focusedBucket)}</span>
                 {selectedFiscalYear !== 'all' && selectedMonth === focusedBucket.key && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--app-accent)] text-[var(--app-accent-text)]">
+                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[var(--app-accent)] text-[var(--app-accent-text)]">
                     {copy.selectedMonthTag}
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
-                <span className="inline-flex items-center gap-1.5 text-[var(--app-text-secondary)]">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-sage)' }} />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
+                <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-sage)' }} />
                   <span>{copy.legendRevenue}</span>
                   <strong className="text-[var(--app-text)]">
                     ¥{(chartMode === 'bar' ? focusedBucket.revenues : focusedBucket.cumRevenues).toLocaleString()}
                   </strong>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[var(--app-text-secondary)]">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-clay)' }} />
+                <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-clay)' }} />
                   <span>{copy.legendExpense}</span>
                   <strong className="text-[var(--app-text)]">
                     ¥{(chartMode === 'bar' ? focusedBucket.expenses : focusedBucket.cumExpenses).toLocaleString()}
                   </strong>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[var(--app-text-secondary)]">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-accent)' }} />
+                <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-accent)' }} />
                   <span>{copy.netBalanceLabel}</span>
                   <strong
                     style={{

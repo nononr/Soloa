@@ -313,7 +313,15 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       type="button"
                       role="switch"
                       aria-checked={settings.showIncomeChart}
-                      aria-label="Show Income Expense Chart"
+                      aria-label={
+                        settings.language === 'en'
+                          ? 'Show Cashflow Chart'
+                          : settings.language === 'ko'
+                            ? '수지 그래프 표시'
+                            : settings.language === 'zh'
+                              ? '显示收支图表'
+                              : '収支グラフを表示'
+                      }
                       onClick={() => {
                         const next = { ...settings, showIncomeChart: !settings.showIncomeChart };
                         onUpdateSettings(next);

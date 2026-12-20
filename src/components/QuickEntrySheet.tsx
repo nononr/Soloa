@@ -176,6 +176,23 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       const base = Math.floor(numericAmount / rate);
       const tax = numericAmount - base;
       const baseDesc = description.trim() || accountName(debitAccount);
+      const baseSuffix = lang === 'en' ? ' (Base)' : lang === 'ko' ? '（본체액）' : lang === 'zh' ? '（本体额）' : '（本体額）';
+      const splitNote =
+        lang === 'en'
+          ? `Tax-exclusive split (${taxSplitMode}%)`
+          : lang === 'ko'
+            ? `부가세 별도 2행 분리 (${taxSplitMode}%)`
+            : lang === 'zh'
+              ? `不含税两行拆分（${taxSplitMode}%）`
+              : `税抜2行分離（${taxSplitMode}%）`;
+      const taxNote =
+        lang === 'en'
+          ? `Input Consumption Tax ${taxSplitMode}%`
+          : lang === 'ko'
+            ? `선급소비세 ${taxSplitMode}%`
+            : lang === 'zh'
+              ? `暂付消费税 ${taxSplitMode}%`
+              : `仮払消費税 ${taxSplitMode}%`;
 
       if (base > 0 && tax > 0) {
         const ok1 = onRegisterEntry(
@@ -184,8 +201,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           base,
           creditAccount,
           base,
-          `${baseDesc} (Base)`,
-          `Tax-exclusive split (${taxSplitMode}%)`,
+          `${baseDesc}${baseSuffix}`,
+          splitNote,
           false
         );
         const ok2 = onRegisterEntry(
@@ -194,8 +211,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           tax,
           creditAccount,
           tax,
-          `${baseDesc} (${accountName('仮払消費税')} ${taxSplitMode}%)`,
-          `Input Consumption Tax ${taxSplitMode}%`,
+          `${baseDesc}（${accountName('仮払消費税')} ${taxSplitMode}%）`,
+          taxNote,
           false
         );
         if (ok1 && ok2) {
@@ -258,6 +275,15 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     const base = Math.floor(total / (1 + ratePercent / 100));
     const tax = total - base;
     const cleanDesc = aiDraft.description.replace(/（内消費税.*?）|\(Tax.*?\)/g, '').trim();
+    const baseSuffix = lang === 'en' ? ' (Base)' : lang === 'ko' ? '（본체액）' : lang === 'zh' ? '（本体额）' : '（本体額）';
+    const taxNote =
+      lang === 'en'
+        ? `Input Consumption Tax ${ratePercent}%`
+        : lang === 'ko'
+          ? `선급소비세 ${ratePercent}%`
+          : lang === 'zh'
+            ? `暂付消费税 ${ratePercent}%`
+            : `仮払消費税 ${ratePercent}%`;
     if (base <= 0 || tax <= 0) return;
 
     const ok1 = onRegisterEntry(
@@ -266,7 +292,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       base,
       aiDraft.creditAccount,
       base,
-      `${cleanDesc} (Base)`,
+      `${cleanDesc}${baseSuffix}`,
       aiDraft.explanation,
       true
     );
@@ -276,8 +302,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       tax,
       aiDraft.creditAccount,
       tax,
-      `${cleanDesc} (${accountName('仮払消費税')} ${ratePercent}%)`,
-      `Input Consumption Tax ${ratePercent}%`,
+      `${cleanDesc}（${accountName('仮払消費税')} ${ratePercent}%）`,
+      taxNote,
       true
     );
     if (ok1 && ok2) {

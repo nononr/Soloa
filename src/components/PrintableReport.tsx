@@ -30,7 +30,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
           <h1 className="text-2xl font-black tracking-tight mt-3 mb-2">【確定申告用】 複式簿記帳簿 兼 決算関係書類</h1>
           <p className="text-sm font-semibold text-slate-700">
             対象期間: {selectedFiscalYear === 'all' ? '全年度' : `${selectedFiscalYear}年度`}
-            {selectedMonth === 'all' ? '（通年）' : `（${Number(selectedMonth)}月・B/Sは期首〜${Number(selectedMonth)}月末累計）`} | 発行日時: {new Date().toLocaleDateString('ja-JP')}
+            {selectedMonth === 'all' ? '（通年）' : `（${Number(selectedMonth)}月・貸借対照表は期首〜${Number(selectedMonth)}月末累計）`} | 発行日時: {new Date().toLocaleDateString('ja-JP')}
           </p>
         </div>
 
@@ -111,7 +111,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
 
       {/* PAGE 3: PROFIT AND LOSS */}
       <section className="mb-8 print-page-break pt-4">
-        <h2 className="text-lg font-bold border-b-2 border-slate-900 pb-1 mb-3">2. 損益計算書 (P/L)</h2>
+        <h2 className="text-lg font-bold border-b-2 border-slate-900 pb-1 mb-3">2. 損益計算書</h2>
         <div className="grid grid-cols-2 gap-6">
           <div>
             <h3 className="font-bold text-sm bg-slate-100 p-1.5 border border-slate-400 mb-2">【売上（収入）の部】</h3>
@@ -178,7 +178,7 @@ export const PrintableReport: React.FC<PrintableReportProps> = ({
       {/* PAGE 4: BALANCE SHEET (Official Blue Return Format) */}
       <section className="mb-6 print-page-break pt-4">
         <h2 className="text-lg font-bold border-b-2 border-slate-900 pb-1 mb-3">
-          3. 貸借対照表 (B/S・青色申告決算書様式)
+          3. 貸借対照表（青色申告決算書様式）
         </h2>
         <div className="grid grid-cols-2 gap-6">
           <div>

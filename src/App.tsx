@@ -169,6 +169,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [groupByMode, setGroupByMode] = useState<'none' | 'month' | 'year'>('none');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
 
   // General ledger & subsidiary books filter
   const [ledgerAccount, setLedgerAccount] = useState('普通預金');
@@ -713,7 +714,16 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
         });
         const data = await res.json();
         if (!res.ok || !data.success) {
-          throw new Error(data.error || 'Failed to analyze spreadsheet.');
+          throw new Error(
+            data.error ||
+              (lang === 'en'
+                ? 'Failed to analyze spreadsheet.'
+                : lang === 'ko'
+                  ? '표 파일 분석에 실패했습니다.'
+                  : lang === 'zh'
+                    ? '表格文件解析失败。'
+                    : '表計算ファイルの解析に失敗しました。')
+          );
         }
 
         const mapped: ParsedFileEntryDraft[] = data.entries.map((item: any) => ({
@@ -735,7 +745,10 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             fileSizeText,
             uploadedAt: nowStr,
             parsedEntriesCount: mapped.length,
-            note: `Excel/CSV (${mapped.length})`,
+            note:
+              lang === 'ja'
+                ? `表計算ファイル自動解析（${mapped.length}件抽出）`
+                : `Excel/CSV (${mapped.length})`,
           },
           ...prev,
         ]);
@@ -765,7 +778,16 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             });
             const data = await res.json();
             if (!res.ok || !data.success) {
-              throw new Error(data.error || 'Failed to analyze document.');
+              throw new Error(
+                data.error ||
+                  (lang === 'en'
+                    ? 'Failed to analyze document.'
+                    : lang === 'ko'
+                      ? '서류 분석에 실패했습니다.'
+                      : lang === 'zh'
+                        ? '凭证解析失败。'
+                        : '書類の解析に失敗しました。')
+              );
             }
 
             const mapped: ParsedFileEntryDraft[] = data.entries.map((item: any) => ({
@@ -789,7 +811,10 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 uploadedAt: nowStr,
                 fileData: file.size < 5 * 1024 * 1024 ? resultStr : undefined,
                 parsedEntriesCount: mapped.length,
-                note: `${isPdf ? 'PDF' : 'Image'} (AI ${mapped.length})`,
+                note:
+                  lang === 'ja'
+                    ? `${isPdf ? 'PDF書類' : '領収書画像'}（AI抽出 ${mapped.length}件）`
+                    : `${isPdf ? 'PDF' : 'Image'} (AI ${mapped.length})`,
               },
               ...prev,
             ]);
@@ -799,7 +824,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             setShowFileModal(true);
             showToast(extractedToast(fileName, mapped.length), 'info');
           } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : 'File analysis failed.';
+            const msg =
+              err instanceof Error
+                ? err.message
+                : lang === 'ja'
+                  ? 'ファイルの解析に失敗しました。'
+                  : 'File analysis failed.';
             setFileParseError(msg);
             showToast(msg, 'error');
           } finally {
@@ -807,14 +837,19 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           }
         };
         reader.onerror = () => {
-          setFileParseError('Failed to read file.');
+          setFileParseError(lang === 'ja' ? 'ファイルの読み込みに失敗しました。' : 'Failed to read file.');
           setIsFileLoading(false);
         };
         reader.readAsDataURL(file);
         return;
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'File processing failed.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : lang === 'ja'
+            ? 'ファイル処理中にエラーが発生しました。'
+            : 'File processing failed.';
       setFileParseError(msg);
       showToast(msg, 'error');
     } finally {
@@ -892,7 +927,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
       URL.revokeObjectURL(url);
       showToast(t.toastCsvExported(periodLabel));
     } catch {
-      showToast('CSV export failed.', 'error');
+      showToast(lang === 'ja' ? 'CSV出力に失敗しました。' : 'CSV export failed.', 'error');
     }
   };
 
@@ -902,7 +937,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
       showToast(t.toastExcelExported, 'success');
     } catch (err) {
       console.error('Excel export error:', err);
-      showToast('Excel export failed.', 'error');
+      showToast(lang === 'ja' ? 'Excel出力に失敗しました。' : 'Excel export failed.', 'error');
     }
   };
 
@@ -925,7 +960,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
       URL.revokeObjectURL(url);
       showToast(t.toastJsonDownloaded);
     } catch {
-      showToast('Backup failed.', 'error');
+      showToast(lang === 'ja' ? 'バックアップの作成に失敗しました。' : 'Backup failed.', 'error');
     }
   };
 
@@ -1132,233 +1167,374 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     setQuickSheetOpen(true);
   };
 
-  // Helper to render a high-contrast mobile journal card
+  const toggleEntryExpanded = (id: string) => {
+    playFeedback('tap');
+    setExpandedEntryId((prev) => (prev === id ? null : id));
+  };
+
+  const jumpToLedgerAccount = (account: string) => {
+    playFeedback('tap');
+    setLedgerAccount(account);
+    setLedgerMode('general');
+    setActiveTab('ledger');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const detailLabels = {
+    viewLedger: lang === 'en' ? 'Ledger' : lang === 'ko' ? '원장 보기' : lang === 'zh' ? '查看总账' : '元帳を見る',
+    memoTitle: lang === 'en' ? 'Note / AI Explanation' : lang === 'ko' ? '메모 · AI 해설' : lang === 'zh' ? '备注 · AI 说明' : '解説・メモ',
+    errorTag: lang === 'en' ? 'Error' : lang === 'ko' ? '오류' : lang === 'zh' ? '错误' : '要修正',
+    debitDetail: lang === 'en' ? 'Debit' : lang === 'ko' ? '차변' : lang === 'zh' ? '借方' : '借方',
+    creditDetail: lang === 'en' ? 'Credit' : lang === 'ko' ? '대변' : lang === 'zh' ? '貸方' : '貸方',
+    fullDesc: lang === 'en' ? 'Description' : lang === 'ko' ? '적요' : lang === 'zh' ? '摘要' : '摘要',
+  };
+
+  // Compact mobile journal row inside a unified minimal list card — tap to smoothly reveal details
   const renderMobileJournalCard = (entry: JournalEntry) => {
     const visual = getEntryVisualKind(entry);
     const primaryBadge = getAccountBadgeTheme(visual.primaryAccount);
     const hasMismatch = entry.debitAmount !== entry.creditAmount;
     const hasEntryError = hasMismatch || errorEntryIdSet.has(entry.id);
+    const isExpanded = expandedEntryId === entry.id;
 
     return (
       <div
         key={entry.id}
-        className="app-card rounded-2xl p-4 sm:p-5 flex flex-col gap-3 transition-colors"
-        style={
-          hasEntryError
-            ? {
-                borderColor: 'var(--app-clay-border)',
-                backgroundColor: 'var(--app-clay-bg)',
-              }
-            : undefined
-        }
+        className="transition-colors"
+        style={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
       >
-        {/* Row 1: Account Badge (High Priority) + Amount (Hero Priority) */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center flex-wrap gap-2 min-w-0">
+        <button
+          type="button"
+          onClick={() => toggleEntryExpanded(entry.id)}
+          aria-expanded={isExpanded}
+          className="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-[var(--app-surface-subtle)] active:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
+        >
+          <div className="min-w-0 flex-1 flex flex-col gap-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold border whitespace-nowrap shrink-0"
+                style={{
+                  color: primaryBadge.text,
+                  backgroundColor: primaryBadge.bg,
+                  borderColor: primaryBadge.border,
+                }}
+              >
+                {accountName(visual.primaryAccount)}
+              </span>
+              <span className="text-[13px] font-medium text-[var(--app-text)] truncate">
+                {entry.description}
+              </span>
+              {entry.isAiGenerated && (
+                <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--app-ochre)' }} />
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--app-text-muted)] min-w-0">
+              <span className="font-mono tabular-nums whitespace-nowrap shrink-0">{entry.date}</span>
+              <span className="opacity-50" aria-hidden="true">·</span>
+              <span className="truncate">
+                {accountName(entry.debitAccount)} → {accountName(entry.creditAccount)}
+              </span>
+              {hasEntryError && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0"
+                  style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)' }}
+                >
+                  <AlertTriangle className="w-2.5 h-2.5" />
+                  {detailLabels.errorTag}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
             <span
-              className="inline-flex items-center px-3 py-1 rounded-lg text-xs font-bold border"
-              style={{
-                color: primaryBadge.text,
-                backgroundColor: primaryBadge.bg,
-                borderColor: primaryBadge.border,
-              }}
+              className="font-mono tabular-nums text-sm font-bold tracking-tight whitespace-nowrap"
+              style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
             >
-              {accountName(visual.primaryAccount)}
+              {visual.sign}¥{entry.debitAmount.toLocaleString()}
             </span>
-            {entry.isAiGenerated && (
-              <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border"
-                style={{
-                  color: 'var(--app-ochre)',
-                  backgroundColor: 'var(--app-ochre-bg)',
-                  borderColor: 'var(--app-ochre-border)',
-                }}
-              >
-                <Sparkles className="w-3 h-3" />
-                AI
-              </span>
-            )}
-            {hasEntryError && (
-              <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border"
-                style={{
-                  color: 'var(--app-clay)',
-                  backgroundColor: 'var(--app-surface)',
-                  borderColor: 'var(--app-clay-border)',
-                }}
-              >
-                <AlertTriangle className="w-3 h-3" />
-                {hasMismatch
-                  ? `¥${entry.debitAmount.toLocaleString()} ≠ ¥${entry.creditAmount.toLocaleString()}`
-                  : 'Error'}
-              </span>
-            )}
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-[var(--app-text-muted)] transition-transform duration-200 shrink-0 ${
+                isExpanded ? 'rotate-180' : ''
+              }`}
+            />
           </div>
+        </button>
 
-          <span
-            className="font-mono tabular-nums text-xl font-bold tracking-tight whitespace-nowrap shrink-0"
-            style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
-          >
-            {visual.sign}¥{entry.debitAmount.toLocaleString()}
-          </span>
-        </div>
-
-        {/* Row 2: Description */}
-        <p className="text-[15px] font-medium text-[var(--app-text)] leading-snug break-words">
-          {entry.description}
-        </p>
-
-        {/* Row 3: Muted Date + Double-Entry Pair + Edit/Delete Actions */}
-        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--app-border)]">
-          <div className="flex items-center flex-wrap gap-x-2 gap-y-1 min-w-0 text-xs">
-            <span className="font-mono tabular-nums text-[var(--app-text-muted)]">
-              {entry.date}
-            </span>
-            <span className="text-[var(--app-border-strong)]" aria-hidden="true">·</span>
-            <span className="text-[var(--app-text-secondary)] font-medium truncate">
-              {accountName(entry.debitAccount)} → {accountName(entry.creditAccount)}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0 -mr-1.5">
-            <button
-              type="button"
-              onClick={() => openQuickSheet('manual', entry)}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer"
-              aria-label={t.editLabel}
-              title={t.editLabel}
+        <AnimatePresence initial={false}>
+          {isExpanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="overflow-hidden"
             >
-              <Edit3 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDeleteEntry(entry.id)}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] tap-scale cursor-pointer"
-              aria-label={t.moveToTrashLabel}
-              title={t.moveToTrashLabel}
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+              <div className="px-3.5 pb-3 pt-1 bg-[var(--app-surface-subtle)] border-t border-[var(--app-border)] space-y-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2 pt-1.5">
+                  <div className="rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] px-2.5 py-1.5">
+                    <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.debitDetail}</span>
+                    <span className="font-bold text-[var(--app-text)] block truncate">{accountName(entry.debitAccount)}</span>
+                    <span className="font-mono tabular-nums text-[11px] text-[var(--app-text-secondary)]">
+                      ¥{entry.debitAmount.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] px-2.5 py-1.5">
+                    <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.creditDetail}</span>
+                    <span className="font-bold text-[var(--app-text)] block truncate">{accountName(entry.creditAccount)}</span>
+                    <span
+                      className="font-mono tabular-nums text-[11px]"
+                      style={{ color: hasMismatch ? 'var(--app-clay)' : 'var(--app-text-secondary)' }}
+                    >
+                      ¥{entry.creditAmount.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+
+                {hasMismatch && (
+                  <div
+                    className="rounded-lg px-2.5 py-1.5 border text-[11px] font-bold flex items-center gap-1.5"
+                    style={{
+                      color: 'var(--app-clay)',
+                      backgroundColor: 'var(--app-surface)',
+                      borderColor: 'var(--app-clay-border)',
+                    }}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      ¥{entry.debitAmount.toLocaleString()} ≠ ¥{entry.creditAmount.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.fullDesc}</span>
+                  <p className="text-xs text-[var(--app-text)] leading-relaxed break-words">{entry.description}</p>
+                  {entry.explanation && (
+                    <p className="text-[11px] text-[var(--app-text-secondary)] leading-relaxed bg-[var(--app-surface)] border border-[var(--app-border)] rounded-lg px-2.5 py-1.5 mt-1">
+                      {entry.explanation}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => openQuickSheet('manual', entry)}
+                    className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-xs inline-flex items-center justify-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>{t.editLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => jumpToLedgerAccount(visual.primaryAccount)}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] font-semibold text-xs inline-flex items-center justify-center gap-1 tap-scale cursor-pointer whitespace-nowrap"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>{detailLabels.viewLedger}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteEntry(entry.id)}
+                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-clay)] tap-scale cursor-pointer"
+                    aria-label={t.moveToTrashLabel}
+                    title={t.moveToTrashLabel}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   };
 
-  // Helper to render desktop journal row
+  // Compact desktop journal row — click row to smoothly expand details underneath
   const renderDesktopJournalRow = (entry: JournalEntry) => {
     const debitBadge = getAccountBadgeTheme(entry.debitAccount);
     const creditBadge = getAccountBadgeTheme(entry.creditAccount);
     const visual = getEntryVisualKind(entry);
     const hasMismatch = entry.debitAmount !== entry.creditAmount;
     const hasEntryError = hasMismatch || errorEntryIdSet.has(entry.id);
+    const isExpanded = expandedEntryId === entry.id;
 
     return (
-      <tr
-        key={entry.id}
-        className="hover:bg-[var(--app-surface-subtle)] transition-colors"
-        style={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
-      >
-        <td className="py-4 px-4 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
-          {entry.date}
-        </td>
-        <td className="py-4 px-3 whitespace-nowrap">
-          <span
-            className="font-semibold text-xs px-2.5 py-1 rounded-lg inline-block border"
-            style={{ color: debitBadge.text, backgroundColor: debitBadge.bg, borderColor: debitBadge.border }}
-          >
-            {accountName(entry.debitAccount)}
-          </span>
-        </td>
-        <td className="py-4 px-1 text-center text-[var(--app-border-strong)]">
-          <ArrowRight className="w-3.5 h-3.5 mx-auto" />
-        </td>
-        <td className="py-4 px-3 whitespace-nowrap">
-          <span
-            className="font-semibold text-xs px-2.5 py-1 rounded-lg inline-block border"
-            style={{ color: creditBadge.text, backgroundColor: creditBadge.bg, borderColor: creditBadge.border }}
-          >
-            {accountName(entry.creditAccount)}
-          </span>
-        </td>
-        <td className="py-4 px-3 text-right whitespace-nowrap">
-          <div className="flex flex-col items-end">
+      <React.Fragment key={entry.id}>
+        <tr
+          onClick={() => toggleEntryExpanded(entry.id)}
+          aria-expanded={isExpanded}
+          className="hover:bg-[var(--app-surface-subtle)] transition-colors cursor-pointer"
+          style={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
+        >
+          <td className="py-2.5 px-3.5 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
+            <div className="inline-flex items-center gap-1.5">
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[var(--app-text-muted)] transition-transform duration-200 shrink-0 ${
+                  isExpanded ? 'rotate-180' : ''
+                }`}
+              />
+              <span>{entry.date}</span>
+            </div>
+          </td>
+          <td className="py-2.5 px-2.5 whitespace-nowrap">
             <span
-              className="font-mono tabular-nums text-[15px] font-bold"
-              style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
+              className="font-semibold text-[11px] px-2 py-0.5 rounded-md inline-block border"
+              style={{ color: debitBadge.text, backgroundColor: debitBadge.bg, borderColor: debitBadge.border }}
             >
-              {visual.sign}¥{entry.debitAmount.toLocaleString()}
+              {accountName(entry.debitAccount)}
             </span>
-            {hasMismatch && (
+          </td>
+          <td className="py-2.5 px-1 text-center text-[var(--app-border-strong)]">
+            <ArrowRight className="w-3 h-3 mx-auto" />
+          </td>
+          <td className="py-2.5 px-2.5 whitespace-nowrap">
+            <span
+              className="font-semibold text-[11px] px-2 py-0.5 rounded-md inline-block border"
+              style={{ color: creditBadge.text, backgroundColor: creditBadge.bg, borderColor: creditBadge.border }}
+            >
+              {accountName(entry.creditAccount)}
+            </span>
+          </td>
+          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+            <div className="flex flex-col items-end">
               <span
-                className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums font-bold mt-0.5"
-                style={{ color: 'var(--app-clay)' }}
+                className="font-mono tabular-nums text-[13px] font-bold"
+                style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
               >
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                <span>≠ ¥{entry.creditAmount.toLocaleString()}</span>
+                {visual.sign}¥{entry.debitAmount.toLocaleString()}
               </span>
-            )}
-          </div>
-        </td>
-        <td className="py-4 px-4 max-w-xs">
-          <div className="flex flex-col gap-0.5">
-            <div className="text-sm font-medium text-[var(--app-text)] break-words flex items-center flex-wrap gap-1.5">
-              <span>{entry.description}</span>
-              {entry.isAiGenerated && (
+              {hasMismatch && (
                 <span
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border"
-                  style={{ color: 'var(--app-ochre)', backgroundColor: 'var(--app-ochre-bg)', borderColor: 'var(--app-ochre-border)' }}
+                  className="inline-flex items-center gap-0.5 text-[10px] font-mono tabular-nums font-bold"
+                  style={{ color: 'var(--app-clay)' }}
                 >
-                  <Sparkles className="w-2.5 h-2.5" />
-                  AI
-                </span>
-              )}
-              {hasEntryError && (
-                <span
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border"
-                  style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)', borderColor: 'var(--app-clay-border)' }}
-                >
-                  <AlertTriangle className="w-2.5 h-2.5" />
-                  {hasMismatch
-                    ? `${t.thDebit} ≠ ${t.thCredit}`
-                    : 'Error'}
+                  <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                  <span>≠ ¥{entry.creditAmount.toLocaleString()}</span>
                 </span>
               )}
             </div>
-            {entry.explanation && (
-              <div className="text-xs text-[var(--app-text-muted)] truncate" title={entry.explanation}>
-                {entry.explanation}
-              </div>
-            )}
-          </div>
-        </td>
-        <td className="py-4 px-3 text-center whitespace-nowrap">
-          <div className="inline-flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => openQuickSheet('manual', entry)}
-              className="p-2 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
-              title={t.editLabel}
-              aria-label={t.editLabel}
-            >
-              <Edit3 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDeleteEntry(entry.id)}
-              className="p-2 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] transition-colors cursor-pointer"
-              title={t.moveToTrashLabel}
-              aria-label={t.moveToTrashLabel}
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
-        </td>
-      </tr>
+          </td>
+          <td className="py-2.5 px-3.5 max-w-xs">
+            <div className="text-[13px] font-medium text-[var(--app-text)] flex items-center gap-1.5 min-w-0">
+              <span className="truncate">{entry.description}</span>
+              {entry.isAiGenerated && (
+                <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--app-ochre)' }} />
+              )}
+              {hasEntryError && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0"
+                  style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)', borderColor: 'var(--app-clay-border)' }}
+                >
+                  <AlertTriangle className="w-2.5 h-2.5" />
+                  {hasMismatch ? `${t.thDebit} ≠ ${t.thCredit}` : detailLabels.errorTag}
+                </span>
+              )}
+            </div>
+          </td>
+          <td
+            className="py-2.5 px-2.5 text-center whitespace-nowrap"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="inline-flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => openQuickSheet('manual', entry)}
+                className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
+                title={t.editLabel}
+                aria-label={t.editLabel}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteEntry(entry.id)}
+                className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] transition-colors cursor-pointer"
+                title={t.moveToTrashLabel}
+                aria-label={t.moveToTrashLabel}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </td>
+        </tr>
+
+        {/* Smoothly Expandable Detail Row */}
+        <AnimatePresence initial={false}>
+          {isExpanded && (
+            <tr className="bg-[var(--app-surface-subtle)]">
+              <td colSpan={7} className="p-0 border-t border-[var(--app-border)]">
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs">
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--app-text-secondary)]">
+                        <span>
+                          <strong className="text-[var(--app-text)]">{detailLabels.debitDetail}:</strong>{' '}
+                          {accountName(entry.debitAccount)}（¥{entry.debitAmount.toLocaleString()}）
+                        </span>
+                        <span>
+                          <strong className="text-[var(--app-text)]">{detailLabels.creditDetail}:</strong>{' '}
+                          {accountName(entry.creditAccount)}（¥{entry.creditAmount.toLocaleString()}）
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--app-text)] leading-relaxed break-words">
+                        <span className="text-[var(--app-text-muted)] mr-1.5">{detailLabels.fullDesc}:</span>
+                        {entry.description}
+                      </p>
+                      {entry.explanation && (
+                        <p className="text-[11px] text-[var(--app-text-secondary)] leading-relaxed">
+                          <span className="text-[var(--app-text-muted)] mr-1.5">{detailLabels.memoTitle}:</span>
+                          {entry.explanation}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => jumpToLedgerAccount(visual.primaryAccount)}
+                        className="h-[34px] px-3 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] font-semibold text-xs inline-flex items-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>{detailLabels.viewLedger}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openQuickSheet('manual', entry)}
+                        className="h-[34px] px-3 rounded-lg bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-xs inline-flex items-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>{t.editLabel}</span>
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              </td>
+            </tr>
+          )}
+        </AnimatePresence>
+      </React.Fragment>
     );
   };
 
   const currentLangOption = LANGUAGE_OPTIONS.find((opt) => opt.id === userSettings.language) || LANGUAGE_OPTIONS[0];
+  const compactLangBadge =
+    userSettings.language === 'ja'
+      ? { mobile: '日', desktop: '日本語' }
+      : userSettings.language === 'ko'
+        ? { mobile: '한', desktop: '한국어' }
+        : userSettings.language === 'zh'
+          ? { mobile: '中', desktop: '中文' }
+          : { mobile: 'EN', desktop: 'English' };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1391,12 +1567,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -12, scale: 0.96 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="fixed top-[calc(env(safe-area-inset-top,0px)+68px)] right-4 left-4 sm:left-auto z-50 flex items-center gap-3 px-4 py-3.5 rounded-2xl app-surface border shadow-xl sm:max-w-sm"
+              className="fixed top-[calc(env(safe-area-inset-top,0px)+58px)] right-3 left-3 sm:left-auto sm:right-4 z-50 flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl app-surface border shadow-xl sm:max-w-sm"
             >
-              {toast.type === 'success' && <CheckCircle className="w-5 h-5 text-[var(--app-sage)] shrink-0" />}
-              {toast.type === 'info' && <Sparkles className="w-5 h-5 text-[var(--app-ochre)] shrink-0" />}
-              {toast.type === 'error' && <AlertCircle className="w-5 h-5 text-[var(--app-clay)] shrink-0" />}
-              <span className="text-sm font-medium text-[var(--app-text)] leading-snug">{toast.message}</span>
+              {toast.type === 'success' && <CheckCircle className="w-4 h-4 text-[var(--app-sage)] shrink-0" />}
+              {toast.type === 'info' && <Sparkles className="w-4 h-4 text-[var(--app-ochre)] shrink-0" />}
+              {toast.type === 'error' && <AlertCircle className="w-4 h-4 text-[var(--app-clay)] shrink-0" />}
+              <span className="text-xs sm:text-[13px] font-medium text-[var(--app-text)] leading-snug">{toast.message}</span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1410,21 +1586,21 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 16, scale: 0.96 }}
               transition={{ duration: 0.22, ease: 'easeOut' }}
-              className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+84px)] md:bottom-6 inset-x-4 md:left-1/2 md:right-auto md:-translate-x-1/2 z-50 md:w-full md:max-w-md"
+              className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] md:bottom-6 inset-x-3 md:left-1/2 md:right-auto md:-translate-x-1/2 z-50 md:w-full md:max-w-md"
               role="status"
               aria-live="polite"
             >
-              <div className="flex items-center justify-between gap-3 pl-4 pr-2 py-2 rounded-2xl bg-[var(--app-accent)] text-[var(--app-accent-text)] shadow-2xl border border-white/10">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Trash2 className="w-4 h-4 opacity-80 shrink-0" />
-                  <span className="text-sm font-medium truncate">{t.movedToTrashToast}</span>
+              <div className="flex items-center justify-between gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-2xl bg-[var(--app-accent)] text-[var(--app-accent-text)] shadow-2xl border border-white/10">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Trash2 className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                  <span className="text-xs sm:text-sm font-medium truncate">{t.movedToTrashToast}</span>
                 </div>
                 <button
                   type="button"
                   onClick={handleUndoDelete}
-                  className="min-h-[42px] min-w-[88px] px-3.5 rounded-xl bg-[var(--app-surface)] text-[var(--app-text)] font-bold text-sm inline-flex items-center justify-center gap-1.5 shrink-0 tap-scale cursor-pointer"
+                  className="min-h-[36px] px-3 rounded-xl bg-[var(--app-surface)] text-[var(--app-text)] font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 tap-scale cursor-pointer whitespace-nowrap"
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <RotateCcw className="w-3.5 h-3.5" />
                   <span>{t.undoBtn}</span>
                 </button>
               </div>
@@ -1432,48 +1608,48 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           )}
         </AnimatePresence>
 
-        {/* Sticky Glass Header */}
+        {/* Sticky Minimal Glass Header */}
         <header id="main-header" className="sticky top-0 z-40 pt-safe app-header-glass border-b">
-          <div className="max-w-6xl mx-auto h-[58px] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="max-w-6xl mx-auto h-[50px] sm:h-[56px] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
                 playFeedback('tap');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="flex items-center gap-2.5 min-w-0 min-h-[44px] text-left tap-scale cursor-pointer shrink-0"
+              className="flex items-center gap-2 min-w-0 min-h-[38px] text-left tap-scale cursor-pointer shrink-0"
               title={t.scrollTopTitle}
             >
-              <KakuteiLogo className="w-9 h-9" variant="c" />
-              <div className="min-w-0 flex items-baseline gap-2.5">
-                <span className="text-lg font-extrabold tracking-[0.04em] text-[var(--app-text)] whitespace-nowrap">
+              <KakuteiLogo className="w-7 h-7 sm:w-8 sm:h-8" variant="c" />
+              <div className="min-w-0 flex items-baseline gap-2">
+                <span className="text-[15px] sm:text-[17px] font-extrabold tracking-[0.04em] text-[var(--app-text)] whitespace-nowrap">
                   KAKUTEI
                 </span>
                 <span className="hidden lg:inline text-[var(--app-border-strong)] text-xs select-none">｜</span>
-                <span className="hidden lg:inline text-xs font-medium text-[var(--app-text-secondary)]">
+                <span className="hidden lg:inline text-xs font-medium text-[var(--app-text-secondary)] whitespace-nowrap">
                   {t.headerSubtitle}
                 </span>
               </div>
             </button>
 
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              {/* Mobile auto-save status button */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Mobile compact auto-save status button */}
               <button
                 type="button"
                 onClick={() => {
                   playFeedback('tap');
                   showToast(`${t.autoSaveOn} · ${t.savedAt} ${lastSavedTime} · ${t.lastEntry} ${latestEntryDate}`, 'info');
                 }}
-                className="md:hidden min-h-[44px] px-2 flex items-center gap-1 rounded-xl text-xs text-[var(--app-text-secondary)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer"
+                className="md:hidden h-[36px] px-2 flex items-center gap-1 rounded-xl text-[11px] text-[var(--app-text-secondary)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer"
                 aria-label={t.autoSaveOn}
               >
-                <CheckCircle className="w-4 h-4 text-[var(--app-sage)] shrink-0" />
+                <CheckCircle className="w-3.5 h-3.5 text-[var(--app-sage)] shrink-0" />
                 <span className="font-mono tabular-nums font-medium">{lastSavedTime}</span>
               </button>
 
               {/* Desktop auto-save pill */}
-              <div className="hidden md:flex items-center gap-2 text-xs text-[var(--app-text-secondary)] px-3.5 py-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)]">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--app-sage)]">
+              <div className="hidden md:flex items-center gap-2 text-[11px] text-[var(--app-text-secondary)] px-3 py-1.5 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 font-semibold text-[var(--app-sage)]">
                   <CheckCircle className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.autoSaveOn}</span>
                 </span>
@@ -1493,11 +1669,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                   }}
                   aria-haspopup="menu"
                   aria-expanded={langMenuOpen}
-                  aria-label="Language"
-                  className="min-w-[44px] min-h-[44px] px-2 sm:px-3 flex items-center justify-center gap-1.5 rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] bg-[var(--app-surface-subtle)] sm:bg-[var(--app-surface)] border border-[var(--app-border)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer shrink-0"
+                  aria-label={t.settingsLanguageSection}
+                  className="h-[36px] sm:h-[38px] px-2 sm:px-2.5 flex items-center justify-center gap-1 rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] bg-[var(--app-surface-subtle)] sm:bg-[var(--app-surface)] border border-[var(--app-border)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer shrink-0"
                 >
-                  <Globe className="w-4 h-4 shrink-0" />
-                  <span className="text-xs font-bold font-mono tracking-tight">{currentLangOption.shortLabel}</span>
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden text-[11px] font-bold whitespace-nowrap">{compactLangBadge.mobile}</span>
+                  <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">{compactLangBadge.desktop}</span>
                 </button>
 
                 <AnimatePresence>
@@ -1523,7 +1700,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                               setUserSettings((prev) => ({ ...prev, language: opt.id }));
                               setLangMenuOpen(false);
                             }}
-                            className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                               isActive
                                 ? 'bg-[var(--app-accent)] text-[var(--app-accent-text)]'
                                 : 'text-[var(--app-text)] hover:bg-[var(--app-surface-muted)]'
@@ -1533,7 +1710,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             {isActive ? (
                               <Check className="w-3.5 h-3.5 shrink-0" />
                             ) : (
-                              <span className="text-[10px] font-mono opacity-60">{opt.shortLabel}</span>
+                              <span className="text-[10px] font-mono opacity-55">{opt.shortLabel}</span>
                             )}
                           </button>
                         );
@@ -1550,72 +1727,74 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                   playFeedback('sheetOpen');
                   setShowSettingsSheet(true);
                 }}
-                className="min-w-[44px] min-h-[44px] px-2.5 sm:px-3.5 flex items-center justify-center gap-2 rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] sm:bg-[var(--app-surface)] sm:border sm:border-[var(--app-border)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer shrink-0"
+                className="h-[36px] sm:h-[38px] px-2 sm:px-3 flex items-center justify-center gap-1.5 rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] bg-[var(--app-surface-subtle)] sm:bg-[var(--app-surface)] border border-[var(--app-border)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer shrink-0"
                 aria-label={t.settingsBtn}
               >
-                <Settings className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
+                <Settings className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">{t.settingsBtn}</span>
               </button>
             </div>
           </div>
         </header>
 
-        {/* Main Content Container (Generous Plan A spacing) */}
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-28 md:pb-12 flex flex-col gap-6">
-          {/* --- KPI & PERIOD STRIP (Mobile 2-tier prevents truncation at 360px!) --- */}
+        {/* Main Content Container (Minimal, compact on mobile, balanced on desktop) */}
+        <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-24 md:pb-10 flex flex-col gap-3.5 sm:gap-5">
+          {/* --- KPI & PERIOD STRIP (Compact, crisp typography, zero awkward line breaks) --- */}
           <motion.section
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             className="app-card rounded-2xl overflow-hidden"
           >
-            {/* Mobile KPI layout: Top Hero Net Income + Bottom 2 balanced metrics */}
+            {/* Mobile Minimal KPI layout */}
             <div className="md:hidden divide-y divide-[var(--app-border)]">
-              <div className="px-5 py-5 flex flex-col gap-2">
+              <div className="px-3.5 py-3 flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
+                  <span className="text-[11px] font-semibold text-[var(--app-text-muted)] whitespace-nowrap">
                     {t.netIncomeLabel}
                   </span>
                   <span
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 whitespace-nowrap"
                     style={
                       bsReport.isBalanced
                         ? { color: 'var(--app-sage)', backgroundColor: 'var(--app-sage-bg)', borderColor: 'var(--app-sage-border)' }
                         : { color: 'var(--app-clay)', backgroundColor: 'var(--app-clay-bg)', borderColor: 'var(--app-clay-border)' }
                     }
                   >
-                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
                     {bsReport.isBalanced ? t.balancedBadge : t.unbalancedBadge(bsReport.balanceDiff.toLocaleString())}
                   </span>
                 </div>
-                <div
-                  className="font-mono tabular-nums text-[28px] leading-tight font-extrabold tracking-tight"
-                  style={{ color: report.netIncome >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
-                >
-                  ¥{report.netIncome.toLocaleString()}
-                </div>
-                <div className="flex items-center gap-4 pt-1 text-xs flex-wrap">
-                  <span className="text-[var(--app-text-secondary)]">
-                    {t.salesShort} <strong className="font-mono tabular-nums text-[var(--app-text)] font-bold">¥{report.totalRevenues.toLocaleString()}</strong>
+                <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                  <span
+                    className="font-mono tabular-nums text-[22px] leading-tight font-extrabold tracking-tight"
+                    style={{ color: report.netIncome >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
+                  >
+                    ¥{report.netIncome.toLocaleString()}
                   </span>
-                  <span className="text-[var(--app-border-strong)]">/</span>
-                  <span className="text-[var(--app-text-secondary)]">
-                    {t.expensesShort} <strong className="font-mono tabular-nums text-[var(--app-text)] font-bold">¥{report.totalExpenses.toLocaleString()}</strong>
-                  </span>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="text-[var(--app-text-secondary)] whitespace-nowrap">
+                      {t.salesShort} <strong className="font-mono tabular-nums text-[var(--app-text)] font-semibold">¥{report.totalRevenues.toLocaleString()}</strong>
+                    </span>
+                    <span className="text-[var(--app-border-strong)]">/</span>
+                    <span className="text-[var(--app-text-secondary)] whitespace-nowrap">
+                      {t.expensesShort} <strong className="font-mono tabular-nums text-[var(--app-text)] font-semibold">¥{report.totalExpenses.toLocaleString()}</strong>
+                    </span>
+                  </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 divide-x divide-[var(--app-border)]">
-                <div className="px-4 py-3.5 flex items-center justify-between gap-1.5">
-                  <span className="text-xs font-medium text-[var(--app-text-muted)] truncate">{t.journalCountLabel}</span>
-                  <span className="font-mono tabular-nums text-base font-bold text-[var(--app-text)] shrink-0">
+                <div className="px-3.5 py-2 flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--app-text-muted)] whitespace-nowrap">{t.journalCountLabel}</span>
+                  <span className="font-mono tabular-nums text-xs font-bold text-[var(--app-text)] whitespace-nowrap shrink-0">
                     {periodFilteredEntries.length}
-                    {t.countUnit && <span className="text-xs font-normal text-[var(--app-text-muted)] ml-0.5">{t.countUnit}</span>}
+                    {t.countUnit && <span className="text-[10px] font-normal text-[var(--app-text-muted)] ml-0.5">{t.countUnit}</span>}
                   </span>
                 </div>
-                <div className="px-4 py-3.5 flex items-center justify-between gap-1.5">
-                  <span className="text-xs font-medium text-[var(--app-text-muted)] truncate">{t.totalAssetsShort}</span>
-                  <span className="font-mono tabular-nums text-base font-bold text-[var(--app-text)] shrink-0">
+                <div className="px-3.5 py-2 flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--app-text-muted)] whitespace-nowrap">{t.totalAssetsShort}</span>
+                  <span className="font-mono tabular-nums text-xs font-bold text-[var(--app-text)] whitespace-nowrap shrink-0">
                     ¥{bsReport.totalAssets.toLocaleString()}
                   </span>
                 </div>
@@ -1624,62 +1803,62 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
             {/* Desktop 3-Column KPI Grid */}
             <div className="hidden md:grid grid-cols-3 divide-x divide-[var(--app-border)]">
-              <div className="px-7 py-5 flex flex-col gap-1.5">
-                <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
+              <div className="px-6 py-4 flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-[var(--app-text-muted)] tracking-wide whitespace-nowrap">
                   {t.netIncomeLabel}
                 </span>
                 <span
-                  className="font-mono tabular-nums text-3xl font-extrabold tracking-tight"
+                  className="font-mono tabular-nums text-2xl font-extrabold tracking-tight"
                   style={{ color: report.netIncome >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
                 >
                   ¥{report.netIncome.toLocaleString()}
                 </span>
-                <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
+                <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
                   {t.salesShort} ¥{report.totalRevenues.toLocaleString()} − {t.expensesShort} ¥{report.totalExpenses.toLocaleString()}
                 </span>
               </div>
 
-              <div className="px-7 py-5 flex flex-col gap-1.5">
-                <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
+              <div className="px-6 py-4 flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-[var(--app-text-muted)] tracking-wide whitespace-nowrap">
                   {t.periodJournalCountLabel}
                 </span>
                 <div className="flex items-baseline gap-1">
-                  <span className="font-mono tabular-nums text-3xl font-extrabold tracking-tight text-[var(--app-text)]">
+                  <span className="font-mono tabular-nums text-2xl font-extrabold tracking-tight text-[var(--app-text)]">
                     {periodFilteredEntries.length}
                   </span>
-                  {t.countUnit && <span className="text-sm font-medium text-[var(--app-text-muted)]">{t.countUnit}</span>}
+                  {t.countUnit && <span className="text-xs font-medium text-[var(--app-text-muted)]">{t.countUnit}</span>}
                 </div>
-                <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
+                <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
                   {t.totalAssetsEnding} ¥{bsReport.totalAssets.toLocaleString()}
                 </span>
               </div>
 
-              <div className="px-7 py-5 flex flex-col gap-1.5 justify-center">
-                <span className="text-xs font-semibold text-[var(--app-text-muted)] tracking-wide">
+              <div className="px-6 py-4 flex flex-col gap-1 justify-center">
+                <span className="text-[11px] font-semibold text-[var(--app-text-muted)] tracking-wide whitespace-nowrap">
                   {t.balanceCheckTitle}
                 </span>
                 <div
-                  className="inline-flex items-center gap-2 font-bold text-lg tabular-nums"
+                  className="inline-flex items-center gap-1.5 font-bold text-base tabular-nums whitespace-nowrap"
                   style={{ color: bsReport.isBalanced ? 'var(--app-sage)' : 'var(--app-clay)' }}
                 >
-                  <ShieldCheck className="w-5 h-5 shrink-0" />
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>
                     {bsReport.isBalanced
                       ? t.balancedFull
                       : t.unbalancedFull(bsReport.balanceDiff.toLocaleString())}
                   </span>
                 </div>
-                <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
+                <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
                   {t.bsTotalLabel} ¥{bsReport.bsLeftTotal.toLocaleString()}
                 </span>
               </div>
             </div>
 
             {/* Period Selector Bar */}
-            <div className="app-surface-subtle border-t px-4 sm:px-6 py-3.5">
-              <div className="grid grid-cols-2 gap-3 w-full">
-                <div className="relative h-[46px] flex items-center rounded-xl app-input">
-                  <Calendar className="w-4 h-4 text-[var(--app-text-muted)] shrink-0 absolute left-3.5 pointer-events-none" />
+            <div className="app-surface-subtle border-t px-3 sm:px-5 py-2 sm:py-2.5">
+              <div className="grid grid-cols-2 gap-2 sm:gap-3 w-full">
+                <div className="relative h-[38px] sm:h-[42px] flex items-center rounded-xl app-input">
+                  <Calendar className="w-3.5 h-3.5 text-[var(--app-text-muted)] shrink-0 absolute left-3 pointer-events-none" />
                   <select
                     aria-label={t.yearAria}
                     value={selectedFiscalYear}
@@ -1687,7 +1866,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                       playFeedback('tap');
                       setSelectedFiscalYear(e.target.value);
                     }}
-                    className="appearance-none bg-transparent text-[var(--app-text)] text-base sm:text-sm font-bold font-mono tabular-nums focus:outline-hidden cursor-pointer w-full h-full pl-10 pr-9 desktop-compact"
+                    className="appearance-none bg-transparent text-[var(--app-text)] text-xs sm:text-[13px] font-bold font-mono tabular-nums focus:outline-hidden cursor-pointer w-full h-full pl-8 pr-7 desktop-compact"
                   >
                     <option value="all">{t.allPeriods}</option>
                     {availableFiscalYears.map((year) => (
@@ -1696,10 +1875,10 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                       </option>
                     ))}
                   </select>
-                  <ChevronDown className="w-4 h-4 text-[var(--app-text-muted)] shrink-0 absolute right-3 pointer-events-none" />
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--app-text-muted)] shrink-0 absolute right-2.5 pointer-events-none" />
                 </div>
 
-                <div className="relative h-[46px] flex items-center rounded-xl app-input">
+                <div className="relative h-[38px] sm:h-[42px] flex items-center rounded-xl app-input">
                   <select
                     aria-label={t.monthAria}
                     value={selectedMonth}
@@ -1707,7 +1886,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                       playFeedback('tap');
                       setSelectedMonth(e.target.value);
                     }}
-                    className="appearance-none bg-transparent text-[var(--app-text)] text-base sm:text-sm font-bold font-mono tabular-nums focus:outline-hidden cursor-pointer w-full h-full pl-4 pr-9 desktop-compact"
+                    className="appearance-none bg-transparent text-[var(--app-text)] text-xs sm:text-[13px] font-bold font-mono tabular-nums focus:outline-hidden cursor-pointer w-full h-full pl-3.5 pr-7 desktop-compact"
                   >
                     <option value="all">{t.fullYearOption}</option>
                     {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((m) => (
@@ -1716,7 +1895,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                       </option>
                     ))}
                   </select>
-                  <ChevronDown className="w-4 h-4 text-[var(--app-text-muted)] shrink-0 absolute right-3 pointer-events-none" />
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--app-text-muted)] shrink-0 absolute right-2.5 pointer-events-none" />
                 </div>
               </div>
             </div>
@@ -1729,18 +1908,18 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             onEditEntry={(entry) => openQuickSheet('manual', entry)}
           />
 
-          {/* --- DESKTOP SEGMENTED NAVIGATION（4項目を均等幅でフルワイド配置・記帳は「＋記帳する」へ一本化） --- */}
+          {/* --- UNIVERSAL 4-TAB SEGMENTED NAVIGATION (Works seamlessly on Mobile & Desktop with compact 1-line layout) --- */}
           <nav
             role="tablist"
-            aria-label="Main Menu"
-            className="hidden md:grid grid-cols-4 gap-2 w-full bg-[var(--app-surface-muted)] border border-[var(--app-border)] rounded-2xl p-2"
+            aria-label={t.navJournal}
+            className="grid grid-cols-4 gap-1 sm:gap-1.5 w-full bg-[var(--app-surface-muted)] border border-[var(--app-border)] rounded-xl sm:rounded-2xl p-1 sm:p-1.5"
           >
             {(
               [
-                { id: 'journal', label: t.navJournal, icon: FileSpreadsheet },
-                { id: 'report', label: t.navReport, icon: BarChart3 },
-                { id: 'ledger', label: t.navLedger, icon: BookOpen },
-                { id: 'documents', label: t.navDocuments, icon: FolderArchive, count: activeDocs.length },
+                { id: 'journal', label: t.navJournal, mobileLabel: t.navJournal, icon: FileSpreadsheet },
+                { id: 'report', label: t.navReport, mobileLabel: t.navReportMobile, icon: BarChart3 },
+                { id: 'ledger', label: t.navLedger, mobileLabel: t.navLedgerMobile, icon: BookOpen },
+                { id: 'documents', label: t.navDocuments, mobileLabel: t.navDocumentsMobile, icon: FolderArchive, count: activeDocs.length },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -1755,7 +1934,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     playFeedback('tap');
                     setActiveTab(tab.id);
                   }}
-                  className={`relative min-h-[48px] w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm transition-colors whitespace-nowrap tap-scale cursor-pointer ${
+                  className={`relative min-h-[36px] sm:min-h-[42px] w-full flex items-center justify-center gap-1 sm:gap-1.5 px-1 sm:px-3 py-1.5 rounded-lg sm:rounded-xl font-semibold text-[11px] sm:text-[13px] transition-colors whitespace-nowrap tap-scale cursor-pointer min-w-0 ${
                     isActive ? 'text-[var(--app-text)]' : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
                   }`}
                 >
@@ -1763,14 +1942,15 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     <motion.span
                       layoutId="kakuteiActiveTab"
                       transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                      className="absolute inset-0 app-surface rounded-xl border border-[var(--app-border)] shadow-xs"
+                      className="absolute inset-0 app-surface rounded-lg sm:rounded-xl border border-[var(--app-border)] shadow-xs"
                     />
                   )}
-                  <span className="relative z-10 flex items-center justify-center gap-2 min-w-0">
-                    <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.15 : 1.75} />
-                    <span className="truncate">{tab.label}</span>
+                  <span className="relative z-10 flex items-center justify-center gap-1 sm:gap-1.5 min-w-0">
+                    <Icon className="hidden sm:block w-4 h-4 shrink-0" strokeWidth={isActive ? 2.15 : 1.75} />
+                    <span className="sm:hidden truncate">{tab.mobileLabel}</span>
+                    <span className="hidden sm:inline truncate">{tab.label}</span>
                     {'count' in tab && tab.count > 0 && (
-                      <span className="font-mono tabular-nums text-xs font-semibold text-[var(--app-text-muted)]">
+                      <span className="font-mono tabular-nums text-[10px] sm:text-xs font-semibold text-[var(--app-text-muted)] shrink-0">
                         ({tab.count})
                       </span>
                     )}
@@ -1786,11 +1966,11 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             {activeTab === 'journal' && (
               <motion.div
                 key="tab-journal"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22 }}
-                className="flex flex-col gap-5"
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2 }}
+                className="flex flex-col gap-3 sm:gap-4"
               >
                 {/* Toggleable Income & Expense Cashflow Chart */}
                 <AnimatePresence initial={false}>
@@ -1805,17 +1985,17 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                   )}
                 </AnimatePresence>
 
-                {/* Clean Search Bar + Collapsible Filter Drawer */}
-                <div className="app-card rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
-                  <div className="flex items-center gap-2.5">
+                {/* Compact Search Bar + Collapsible Filter Drawer */}
+                <div className="app-card rounded-2xl p-2.5 sm:p-3.5 flex flex-col gap-3">
+                  <div className="flex items-center gap-2">
                     <div className="relative flex-1 min-w-0">
-                      <Search className="w-4 h-4 text-[var(--app-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-3.5 h-3.5 text-[var(--app-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
                         placeholder={t.searchPlaceholder}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full h-[46px] pl-10 pr-4 rounded-xl app-input text-sm"
+                        className="w-full h-[38px] sm:h-[42px] pl-8 pr-3 rounded-xl app-input text-xs sm:text-[13px]"
                       />
                     </div>
 
@@ -1825,16 +2005,16 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         playFeedback('tap');
                         setShowAdvancedFilters((v) => !v);
                       }}
-                      className={`h-[46px] px-3.5 sm:px-4 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 tap-scale cursor-pointer transition-colors ${
+                      className={`h-[38px] sm:h-[42px] px-3 sm:px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap tap-scale cursor-pointer transition-colors ${
                         showAdvancedFilters || activeFilterCount > 0
                           ? 'bg-[var(--app-accent)] text-[var(--app-accent-text)] border-[var(--app-accent)]'
                           : 'bg-[var(--app-surface-subtle)] text-[var(--app-text-secondary)] border-[var(--app-border)] hover:bg-[var(--app-surface-muted)]'
                       }`}
                     >
-                      <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                      <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                       <span>{t.filterBtn}</span>
                       {activeFilterCount > 0 && (
-                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-white/20 text-[11px] font-mono tabular-nums inline-flex items-center justify-center">
+                        <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-white/20 text-[10px] font-mono tabular-nums inline-flex items-center justify-center">
                           {activeFilterCount}
                         </span>
                       )}
@@ -1851,13 +2031,13 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         transition={{ duration: 0.2 }}
                         className="overflow-hidden"
                       >
-                        <div className="pt-4 border-t border-[var(--app-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                        <div className="pt-3 border-t border-[var(--app-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.filterAccount}</label>
+                            <label className="block text-[11px] font-medium text-[var(--app-text-muted)]">{t.filterAccount}</label>
                             <select
                               value={filterAccount}
                               onChange={(e) => setFilterAccount(e.target.value)}
-                              className="w-full h-[44px] px-3 rounded-xl app-input text-sm font-medium desktop-compact"
+                              className="w-full h-[38px] px-2.5 rounded-xl app-input text-xs font-medium desktop-compact"
                             >
                               <option value="all">{t.allAccounts}</option>
                               {ACCOUNT_LIST.map((acc) => (
@@ -1869,31 +2049,31 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.startDate}</label>
+                            <label className="block text-[11px] font-medium text-[var(--app-text-muted)]">{t.startDate}</label>
                             <input
                               type="date"
                               value={filterStartDate}
                               onChange={(e) => setFilterStartDate(e.target.value)}
-                              className="w-full h-[44px] px-3 rounded-xl app-input font-mono tabular-nums text-sm desktop-compact"
+                              className="w-full h-[38px] px-2.5 rounded-xl app-input font-mono tabular-nums text-xs desktop-compact"
                             />
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.endDate}</label>
+                            <label className="block text-[11px] font-medium text-[var(--app-text-muted)]">{t.endDate}</label>
                             <input
                               type="date"
                               value={filterEndDate}
                               onChange={(e) => setFilterEndDate(e.target.value)}
-                              className="w-full h-[44px] px-3 rounded-xl app-input font-mono tabular-nums text-sm desktop-compact"
+                              className="w-full h-[38px] px-2.5 rounded-xl app-input font-mono tabular-nums text-xs desktop-compact"
                             />
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.sortLabel}</label>
+                            <label className="block text-[11px] font-medium text-[var(--app-text-muted)]">{t.sortLabel}</label>
                             <select
                               value={sortOrder}
                               onChange={(e) => setSortOrder(e.target.value as 'asc' | 'desc')}
-                              className="w-full h-[44px] px-3 rounded-xl app-input text-sm font-medium desktop-compact"
+                              className="w-full h-[38px] px-2.5 rounded-xl app-input text-xs font-medium desktop-compact"
                             >
                               <option value="desc">{t.sortDesc}</option>
                               <option value="asc">{t.sortAsc}</option>
@@ -1901,11 +2081,11 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block text-xs font-medium text-[var(--app-text-muted)]">{t.groupLabel}</label>
+                            <label className="block text-[11px] font-medium text-[var(--app-text-muted)]">{t.groupLabel}</label>
                             <select
                               value={groupByMode}
                               onChange={(e) => setGroupByMode(e.target.value as 'none' | 'month' | 'year')}
-                              className="w-full h-[44px] px-3 rounded-xl app-input text-sm font-medium desktop-compact"
+                              className="w-full h-[38px] px-2.5 rounded-xl app-input text-xs font-medium desktop-compact"
                             >
                               <option value="none">{t.groupNone}</option>
                               <option value="month">{t.groupMonth}</option>
@@ -1914,7 +2094,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                           </div>
                         </div>
 
-                        <div className="pt-3 flex justify-end">
+                        <div className="pt-2.5 flex justify-end">
                           <button
                             type="button"
                             onClick={() => {
@@ -1925,7 +2105,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                               setSortOrder('desc');
                               setGroupByMode('none');
                             }}
-                            className="min-h-[38px] px-3 text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] underline underline-offset-4 cursor-pointer"
+                            className="min-h-[32px] px-2 text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] underline underline-offset-4 cursor-pointer"
                           >
                             {t.resetFilters}
                           </button>
@@ -1935,17 +2115,17 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                   </AnimatePresence>
                 </div>
 
-                {/* Count Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                  <div className="text-xs sm:text-sm text-[var(--app-text-secondary)]">
+                {/* Compact Count & Sort Header */}
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="text-xs text-[var(--app-text-secondary)] whitespace-nowrap">
                     {t.matchingEntriesPrefix}{' '}
-                    <strong className="font-mono tabular-nums text-base font-bold text-[var(--app-text)]">
+                    <strong className="font-mono tabular-nums text-[13px] font-bold text-[var(--app-text)]">
                       {filteredEntries.length}
                     </strong>{' '}
                     / <span className="font-mono tabular-nums">{activeEntries.length}</span>
-                    {t.countUnit ? ` ${t.countUnit}` : ''}
+                    {t.countUnit ? `${t.countUnit}` : ''}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 shrink-0">
                     {!userSettings.showIncomeChart && (
                       <button
                         type="button"
@@ -1953,9 +2133,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                           playFeedback('tap');
                           setShowIncomeChart(true);
                         }}
-                        className="min-h-[32px] px-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer"
+                        className="h-[28px] px-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] text-[11px] font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1 whitespace-nowrap tap-scale cursor-pointer"
                       >
-                        <BarChart3 className="w-3.5 h-3.5" />
+                        <BarChart3 className="w-3 h-3" />
                         <span>
                           {lang === 'en'
                             ? 'Show Chart'
@@ -1970,7 +2150,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     <button
                       type="button"
                       onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-                      className="text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
+                      className="text-[11px] sm:text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] whitespace-nowrap cursor-pointer"
                     >
                       {sortOrder === 'desc' ? t.sortDescInline : t.sortAscInline}
                     </button>
@@ -1980,46 +2160,48 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 {/* Journal List (Flat or Grouped) */}
                 {groupByMode === 'none' || !groupedEntries ? (
                   <>
-                    {/* Mobile Cards */}
-                    <div className="flex flex-col gap-3.5 sm:hidden">
+                    {/* Mobile Minimal Unified List Card */}
+                    <div className="sm:hidden">
                       {filteredEntries.length === 0 ? (
-                        <div className="app-card rounded-2xl p-10 text-center space-y-4">
-                          <p className="text-sm text-[var(--app-text-muted)]">
+                        <div className="app-card rounded-2xl p-8 text-center space-y-3">
+                          <p className="text-xs text-[var(--app-text-muted)]">
                             {t.emptyJournalMobile}
                           </p>
                           <button
                             type="button"
                             onClick={() => openQuickSheet('manual')}
-                            className="min-h-[46px] px-5 rounded-xl bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-sm inline-flex items-center gap-2 tap-scale cursor-pointer"
+                            className="min-h-[40px] px-4 rounded-xl bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-xs inline-flex items-center gap-1.5 tap-scale cursor-pointer"
                           >
-                            <Plus className="w-4 h-4" />
+                            <Plus className="w-3.5 h-3.5" />
                             <span>{t.firstEntryBtn}</span>
                           </button>
                         </div>
                       ) : (
-                        filteredEntries.map((entry) => renderMobileJournalCard(entry))
+                        <div className="app-card rounded-2xl divide-y divide-[var(--app-border)] overflow-hidden">
+                          {filteredEntries.map((entry) => renderMobileJournalCard(entry))}
+                        </div>
                       )}
                     </div>
 
-                    {/* Desktop Table */}
+                    {/* Desktop Compact Table */}
                     <div className="hidden sm:block app-card rounded-2xl overflow-hidden">
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">{t.thDate}</th>
-                              <th className="py-3.5 px-4">{t.thDebit}</th>
-                              <th className="py-3.5 px-2 text-center w-8"></th>
-                              <th className="py-3.5 px-4">{t.thCredit}</th>
-                              <th className="py-3.5 px-4 text-right">{t.thAmount}</th>
-                              <th className="py-3.5 px-5">{t.thDescription}</th>
-                              <th className="py-3.5 px-4 text-center">{t.thActions}</th>
+                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
+                              <th className="py-2.5 px-3.5 whitespace-nowrap">{t.thDate}</th>
+                              <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thDebit}</th>
+                              <th className="py-2.5 px-1 text-center w-6"></th>
+                              <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thCredit}</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.thAmount}</th>
+                              <th className="py-2.5 px-3.5">{t.thDescription}</th>
+                              <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{t.thActions}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[var(--app-border)]">
                             {filteredEntries.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="text-center py-14 text-sm text-[var(--app-text-muted)]">
+                                <td colSpan={7} className="text-center py-12 text-xs text-[var(--app-text-muted)]">
                                   {t.emptyJournalDesktop}
                                 </td>
                               </tr>
@@ -2030,7 +2212,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         </table>
                       </div>
 
-                      <div className="bg-[var(--app-surface-subtle)] px-5 py-3.5 border-t border-[var(--app-border)] flex items-center justify-between gap-3 text-xs text-[var(--app-text-muted)]">
+                      <div className="bg-[var(--app-surface-subtle)] px-4 py-2.5 border-t border-[var(--app-border)] flex items-center justify-between gap-3 text-[11px] text-[var(--app-text-muted)]">
                         <span>
                           {bsReport.isBalanced
                             ? t.balancedFooterNote
@@ -2044,7 +2226,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                               showToast(t.toastClearedAll, 'info');
                             }
                           }}
-                          className="font-semibold hover:underline underline-offset-4 cursor-pointer"
+                          className="font-semibold hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
                           style={{ color: 'var(--app-clay)' }}
                         >
                           {t.clearAllBtn}
@@ -2054,25 +2236,25 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                   </>
                 ) : (
                   /* Grouped View */
-                  <div className="space-y-6">
+                  <div className="space-y-4">
                     {groupedEntries.length === 0 ? (
-                      <div className="app-card rounded-2xl p-10 text-center text-sm text-[var(--app-text-muted)]">
+                      <div className="app-card rounded-2xl p-8 text-center text-xs text-[var(--app-text-muted)]">
                         {t.emptyJournalMobile}
                       </div>
                     ) : (
                       groupedEntries.map((group) => (
-                        <div key={group.groupTitle} className="space-y-3">
-                          <div className="app-card rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--app-surface-subtle)]">
-                            <div className="flex items-center gap-2.5">
-                              <Calendar className="w-4 h-4 text-[var(--app-text-muted)]" />
-                              <span className="font-bold text-base font-mono tabular-nums text-[var(--app-text)]">
+                        <div key={group.groupTitle} className="space-y-2">
+                          <div className="app-card rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--app-surface-subtle)]">
+                            <div className="flex items-center gap-2">
+                              <Calendar className="w-3.5 h-3.5 text-[var(--app-text-muted)]" />
+                              <span className="font-bold text-xs sm:text-sm font-mono tabular-nums text-[var(--app-text)]">
                                 {group.groupTitle}
                               </span>
-                              <span className="text-xs font-mono tabular-nums text-[var(--app-text-muted)]">
+                              <span className="text-[11px] font-mono tabular-nums text-[var(--app-text-muted)]">
                                 ({group.totalEntries}{t.countUnit})
                               </span>
                             </div>
-                            <div className="flex items-center gap-4 text-xs font-mono tabular-nums font-bold">
+                            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums font-bold">
                               <span style={{ color: 'var(--app-sage)' }}>
                                 {t.groupRevenueSubtotal} ¥{group.totalRevenues.toLocaleString()}
                               </span>
@@ -2082,21 +2264,21 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             </div>
                           </div>
 
-                          <div className="flex flex-col gap-3 sm:hidden">
+                          <div className="sm:hidden app-card rounded-2xl divide-y divide-[var(--app-border)] overflow-hidden">
                             {group.entries.map((entry) => renderMobileJournalCard(entry))}
                           </div>
 
                           <div className="hidden sm:block app-card rounded-2xl overflow-hidden">
                             <table className="w-full text-left border-collapse">
                               <thead>
-                                <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                                  <th className="py-3 px-5">{t.thDate}</th>
-                                  <th className="py-3 px-4">{t.thDebit}</th>
-                                  <th className="py-3 px-2 text-center w-8"></th>
-                                  <th className="py-3 px-4">{t.thCredit}</th>
-                                  <th className="py-3 px-4 text-right">{t.thAmount}</th>
-                                  <th className="py-3 px-5">{t.thDescription}</th>
-                                  <th className="py-3 px-4 text-center">{t.thActions}</th>
+                                <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
+                                  <th className="py-2.5 px-3.5 whitespace-nowrap">{t.thDate}</th>
+                                  <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thDebit}</th>
+                                  <th className="py-2.5 px-1 text-center w-6"></th>
+                                  <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thCredit}</th>
+                                  <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.thAmount}</th>
+                                  <th className="py-2.5 px-3.5">{t.thDescription}</th>
+                                  <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{t.thActions}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[var(--app-border)]">
@@ -2120,12 +2302,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.22 }}
-                className="flex flex-col gap-6"
+                className="flex flex-col gap-4 sm:gap-5"
               >
                 {/* Monthly cumulative B/S explanation banner when filtering by single month */}
                 {selectedMonth !== 'all' && selectedFiscalYear !== 'all' && (
                   <div
-                    className="rounded-2xl px-5 py-3.5 border text-xs sm:text-sm flex items-center gap-2.5"
+                    className="rounded-xl px-3.5 py-2.5 border text-[11px] sm:text-xs flex items-center gap-2 leading-relaxed"
                     style={{
                       backgroundColor: 'var(--app-slate-bg)',
                       borderColor: 'var(--app-slate-border)',
@@ -2138,29 +2320,29 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 )}
 
                 {/* Executive 3-Card Financial Summary */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  <div className="app-card p-6 rounded-2xl flex flex-col gap-3">
-                    <span className="text-[11px] uppercase font-bold tracking-wider text-[var(--app-text-muted)]">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+                  <div className="app-card p-4 sm:p-5 rounded-2xl flex flex-col gap-2.5">
+                    <span className="text-[11px] font-bold tracking-wide text-[var(--app-text-muted)] whitespace-nowrap">
                       {t.plSummaryTitle}
                     </span>
-                    <div className="space-y-2 text-sm">
+                    <div className="space-y-1.5 text-xs sm:text-sm">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[var(--app-text-secondary)]">{t.totalSalesLabel}</span>
-                        <span className="font-mono tabular-nums font-bold text-[var(--app-text)]">
+                        <span className="text-[var(--app-text-secondary)] whitespace-nowrap">{t.totalSalesLabel}</span>
+                        <span className="font-mono tabular-nums font-bold text-[var(--app-text)] whitespace-nowrap">
                           ¥{report.totalRevenues.toLocaleString()}
                         </span>
                       </div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[var(--app-text-secondary)]">{t.totalExpensesLabel}</span>
-                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
+                        <span className="text-[var(--app-text-secondary)] whitespace-nowrap">{t.totalExpensesLabel}</span>
+                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)] whitespace-nowrap">
                           ¥{report.totalExpenses.toLocaleString()}
                         </span>
                       </div>
                     </div>
-                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between gap-2">
-                      <span className="text-xs font-bold text-[var(--app-text)]">{t.preDeductionIncome}</span>
+                    <div className="border-t border-[var(--app-border)] pt-2.5 mt-auto flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] sm:text-xs font-bold text-[var(--app-text)] whitespace-nowrap">{t.preDeductionIncome}</span>
                       <span
-                        className="font-mono tabular-nums text-2xl font-extrabold"
+                        className="font-mono tabular-nums text-lg sm:text-xl font-extrabold whitespace-nowrap"
                         style={{ color: report.netIncome >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
                       >
                         ¥{report.netIncome.toLocaleString()}
@@ -2168,53 +2350,53 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     </div>
                   </div>
 
-                  <div className="app-card p-6 rounded-2xl flex flex-col gap-3">
-                    <span className="text-[11px] uppercase font-bold tracking-wider text-[var(--app-text-muted)]">
+                  <div className="app-card p-4 sm:p-5 rounded-2xl flex flex-col gap-2.5">
+                    <span className="text-[11px] font-bold tracking-wide text-[var(--app-text-muted)] whitespace-nowrap">
                       {t.bsLeftSummaryTitle}
                     </span>
-                    <div className="space-y-2 text-sm">
+                    <div className="space-y-1.5 text-xs sm:text-sm">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[var(--app-text-secondary)]">{t.bsLeftAssetsSub}</span>
-                        <span className="font-mono tabular-nums font-bold text-[var(--app-text)]">
+                        <span className="text-[var(--app-text-secondary)] whitespace-nowrap">{t.bsLeftAssetsSub}</span>
+                        <span className="font-mono tabular-nums font-bold text-[var(--app-text)] whitespace-nowrap">
                           ¥{bsReport.totalAssets.toLocaleString()}
                         </span>
                       </div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[var(--app-text-secondary)]">{t.ownerDrawingsLabel}</span>
-                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
+                        <span className="text-[var(--app-text-secondary)] whitespace-nowrap">{t.ownerDrawingsLabel}</span>
+                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)] whitespace-nowrap">
                           ¥{bsReport.ownerDrawings.toLocaleString()}
                         </span>
                       </div>
                     </div>
-                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between gap-2">
-                      <span className="text-xs font-bold text-[var(--app-text)]">{t.bsLeftTotalLabel}</span>
-                      <span className="font-mono tabular-nums text-2xl font-extrabold text-[var(--app-text)]">
+                    <div className="border-t border-[var(--app-border)] pt-2.5 mt-auto flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] sm:text-xs font-bold text-[var(--app-text)] whitespace-nowrap">{t.bsLeftTotalLabel}</span>
+                      <span className="font-mono tabular-nums text-lg sm:text-xl font-extrabold text-[var(--app-text)] whitespace-nowrap">
                         ¥{bsReport.bsLeftTotal.toLocaleString()}
                       </span>
                     </div>
                   </div>
 
-                  <div className="app-card p-6 rounded-2xl flex flex-col gap-3">
-                    <span className="text-[11px] uppercase font-bold tracking-wider text-[var(--app-text-muted)]">
+                  <div className="app-card p-4 sm:p-5 rounded-2xl flex flex-col gap-2.5">
+                    <span className="text-[11px] font-bold tracking-wide text-[var(--app-text-muted)] whitespace-nowrap">
                       {t.bsRightSummaryTitle}
                     </span>
-                    <div className="space-y-2 text-sm">
+                    <div className="space-y-1.5 text-xs sm:text-sm">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[var(--app-text-secondary)]">{t.externalLiabilitiesLabel}</span>
-                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
+                        <span className="text-[var(--app-text-secondary)] whitespace-nowrap">{t.externalLiabilitiesLabel}</span>
+                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)] whitespace-nowrap">
                           ¥{bsReport.totalLiabilities.toLocaleString()}
                         </span>
                       </div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[var(--app-text-secondary)]">{t.equityAndIncomeLabel}</span>
-                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)]">
+                        <span className="text-[var(--app-text-secondary)] whitespace-nowrap">{t.equityAndIncomeLabel}</span>
+                        <span className="font-mono tabular-nums font-semibold text-[var(--app-text-secondary)] whitespace-nowrap">
                           ¥{(bsReport.bsRightTotal - bsReport.totalLiabilities).toLocaleString()}
                         </span>
                       </div>
                     </div>
-                    <div className="border-t border-[var(--app-border)] pt-3.5 mt-auto flex items-baseline justify-between gap-2">
-                      <span className="text-xs font-bold text-[var(--app-text)]">{t.bsRightTotalLabel}</span>
-                      <span className="font-mono tabular-nums text-2xl font-extrabold text-[var(--app-text)]">
+                    <div className="border-t border-[var(--app-border)] pt-2.5 mt-auto flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] sm:text-xs font-bold text-[var(--app-text)] whitespace-nowrap">{t.bsRightTotalLabel}</span>
+                      <span className="font-mono tabular-nums text-lg sm:text-xl font-extrabold text-[var(--app-text)] whitespace-nowrap">
                         ¥{bsReport.bsRightTotal.toLocaleString()}
                       </span>
                     </div>
@@ -2238,7 +2420,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         playFeedback('tap');
                         setShowIncomeChart(true);
                       }}
-                      className="min-h-[38px] px-3.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer"
+                      className="min-h-[34px] px-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-[11px] sm:text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
                     >
                       <BarChart3 className="w-3.5 h-3.5" />
                       <span>
@@ -2255,21 +2437,21 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 )}
 
                 {/* Top 5 Expenses Chart */}
-                <div className="app-card rounded-2xl p-6">
-                  <span className="text-[11px] uppercase font-bold text-[var(--app-text-muted)] tracking-wider">
+                <div className="app-card rounded-2xl p-4 sm:p-5">
+                  <span className="text-[11px] font-bold text-[var(--app-text-muted)] tracking-wide">
                     {t.topExpensesCategory}
                   </span>
-                  <h3 className="font-bold text-[var(--app-text)] text-base mt-1 mb-6">
+                  <h3 className="font-bold text-[var(--app-text)] text-sm sm:text-base mt-0.5 mb-4">
                     {t.topExpensesTitle}
                   </h3>
 
                   {report.totalExpenses <= 0 ? (
-                    <div className="text-center py-8 text-sm text-[var(--app-text-muted)]">
+                    <div className="text-center py-6 text-xs sm:text-sm text-[var(--app-text-muted)]">
                       {t.noExpenseEntries}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-                      <div className="md:col-span-7 flex flex-col gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-center">
+                      <div className="md:col-span-7 flex flex-col gap-3">
                         {topExpensesSorted.map((item, index) => {
                           const percent = (item.amount / report.totalExpenses) * 100;
                           const barVars = [
@@ -2281,20 +2463,20 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                           ];
                           const color = barVars[index] || 'var(--app-text-muted)';
                           return (
-                            <div key={item.account} className="flex flex-col gap-2">
-                              <div className="flex items-baseline justify-between text-sm gap-2">
+                            <div key={item.account} className="flex flex-col gap-1.5">
+                              <div className="flex items-baseline justify-between text-xs sm:text-sm gap-2">
                                 <span className="font-semibold text-[var(--app-text)] flex items-center gap-2 min-w-0">
-                                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
                                   <span className="truncate">{accountName(item.account)}</span>
                                 </span>
-                                <span className="font-mono tabular-nums font-bold text-[var(--app-text)] shrink-0">
+                                <span className="font-mono tabular-nums font-bold text-[var(--app-text)] shrink-0 whitespace-nowrap">
                                   ¥{item.amount.toLocaleString()}{' '}
-                                  <span className="text-xs text-[var(--app-text-muted)] font-normal">
+                                  <span className="text-[11px] text-[var(--app-text-muted)] font-normal">
                                     ({percent.toFixed(1)}%)
                                   </span>
                                 </span>
                               </div>
-                              <div className="w-full bg-[var(--app-surface-muted)] h-2.5 rounded-full overflow-hidden">
+                              <div className="w-full bg-[var(--app-surface-muted)] h-2 rounded-full overflow-hidden">
                                 <motion.div
                                   initial={{ width: 0 }}
                                   animate={{ width: `${Math.min(percent, 100)}%` }}
@@ -2309,7 +2491,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                       </div>
 
                       <div className="md:col-span-5 flex flex-col items-center justify-center">
-                        <div className="relative w-48 h-48">
+                        <div className="relative w-36 h-36 sm:w-44 sm:h-44">
                           <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
                             <circle cx="18" cy="18" r="15.915" fill="none" stroke="var(--app-surface-muted)" strokeWidth="3" />
                             {(() => {
@@ -2342,9 +2524,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                               });
                             })()}
                           </svg>
-                          <div className="absolute inset-0 m-auto w-28 h-28 bg-[var(--app-surface)] rounded-full flex flex-col items-center justify-center text-center px-2">
-                            <span className="text-[11px] text-[var(--app-text-muted)] leading-tight">{t.totalExpensesLabel}</span>
-                            <span className="text-sm font-mono tabular-nums font-extrabold text-[var(--app-text)] mt-0.5">
+                          <div className="absolute inset-0 m-auto w-24 h-24 sm:w-28 sm:h-28 bg-[var(--app-surface)] rounded-full flex flex-col items-center justify-center text-center px-2">
+                            <span className="text-[10px] text-[var(--app-text-muted)] leading-tight whitespace-nowrap">{t.totalExpensesLabel}</span>
+                            <span className="text-xs sm:text-sm font-mono tabular-nums font-extrabold text-[var(--app-text)] mt-0.5 whitespace-nowrap">
                               ¥{report.totalExpenses.toLocaleString()}
                             </span>
                           </div>
@@ -2355,94 +2537,94 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 </div>
 
                 {/* Side-by-side P/L and Official Blue Return B/S */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
                   {/* P/L */}
                   <div className="app-card rounded-2xl overflow-hidden">
-                    <div className="bg-[var(--app-surface-subtle)] py-4 px-6 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
-                      <h3 className="font-bold text-[var(--app-text)] text-base flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-[var(--app-text-muted)]" />
+                    <div className="bg-[var(--app-surface-subtle)] py-3 px-4 sm:py-3.5 sm:px-5 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+                      <h3 className="font-bold text-[var(--app-text)] text-sm sm:text-base flex items-center gap-1.5 whitespace-nowrap">
+                        <FileText className="w-4 h-4 text-[var(--app-text-muted)] shrink-0" />
                         <span>{t.plTitle}</span>
                       </h3>
-                      <span className="text-xs font-mono tabular-nums text-[var(--app-text-muted)]">
+                      <span className="text-[11px] font-mono tabular-nums text-[var(--app-text-muted)] whitespace-nowrap">
                         {selectedFiscalYear === 'all' ? t.allPeriods : t.fiscalYearSuffix(selectedFiscalYear)}
                         {selectedMonth !== 'all' ? ` ${t.monthLabel(Number(selectedMonth))}` : ''}
                       </span>
                     </div>
 
-                    <div className="p-6 flex flex-col gap-6">
+                    <div className="p-4 sm:p-5 flex flex-col gap-4 sm:gap-5">
                       <div>
-                        <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-sage)' }}>
+                        <div className="flex justify-between border-b border-[var(--app-border)] pb-1.5 text-[11px] font-bold" style={{ color: 'var(--app-sage)' }}>
                           <span>{t.revenueSection}</span>
                           <span>{t.amountYen}</span>
                         </div>
-                        <div className="divide-y divide-[var(--app-border)] text-sm">
+                        <div className="divide-y divide-[var(--app-border)] text-xs sm:text-sm">
                           {report.revenues.map((item) => (
-                            <div key={item.account} className="py-3 flex justify-between gap-3">
-                              <span className="text-[var(--app-text-secondary)] font-medium">{accountName(item.account)}</span>
-                              <span className="font-mono tabular-nums text-[var(--app-text)] font-bold">
+                            <div key={item.account} className="py-2 flex justify-between gap-3">
+                              <span className="text-[var(--app-text-secondary)] font-medium truncate">{accountName(item.account)}</span>
+                              <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
                                 ¥{item.amount.toLocaleString()}
                               </span>
                             </div>
                           ))}
                           {report.revenues.length === 0 && (
-                            <div className="py-3 flex justify-between text-[var(--app-text-muted)]">
+                            <div className="py-2 flex justify-between text-[var(--app-text-muted)]">
                               <span>{t.noRevenue}</span>
                               <span className="font-mono tabular-nums">¥0</span>
                             </div>
                           )}
                         </div>
-                        <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
+                        <div className="flex justify-between py-2 px-3 mt-1.5 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-xs sm:text-sm font-bold">
                           <span className="text-[var(--app-text)]">{t.totalSalesLabel}</span>
-                          <span className="font-mono tabular-nums" style={{ color: 'var(--app-sage)' }}>
+                          <span className="font-mono tabular-nums whitespace-nowrap" style={{ color: 'var(--app-sage)' }}>
                             ¥{report.totalRevenues.toLocaleString()}
                           </span>
                         </div>
                       </div>
 
                       <div>
-                        <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-clay)' }}>
+                        <div className="flex justify-between border-b border-[var(--app-border)] pb-1.5 text-[11px] font-bold" style={{ color: 'var(--app-clay)' }}>
                           <span>{t.expenseSection}</span>
                           <span>{t.amountYen}</span>
                         </div>
-                        <div className="divide-y divide-[var(--app-border)] text-sm max-h-[340px] overflow-y-auto pr-1">
+                        <div className="divide-y divide-[var(--app-border)] text-xs sm:text-sm max-h-[300px] overflow-y-auto pr-1">
                           {report.expenses.map((item) => (
-                            <div key={item.account} className="py-3 flex justify-between gap-3">
-                              <span className="text-[var(--app-text-secondary)] font-medium">{accountName(item.account)}</span>
-                              <span className="font-mono tabular-nums text-[var(--app-text)] font-bold">
+                            <div key={item.account} className="py-2 flex justify-between gap-3">
+                              <span className="text-[var(--app-text-secondary)] font-medium truncate">{accountName(item.account)}</span>
+                              <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
                                 ¥{item.amount.toLocaleString()}
                               </span>
                             </div>
                           ))}
                           {report.expenses.length === 0 && (
-                            <div className="py-3 flex justify-between text-[var(--app-text-muted)]">
+                            <div className="py-2 flex justify-between text-[var(--app-text-muted)]">
                               <span>{t.noExpense}</span>
                               <span className="font-mono tabular-nums">¥0</span>
                             </div>
                           )}
                         </div>
-                        <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
+                        <div className="flex justify-between py-2 px-3 mt-1.5 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-xs sm:text-sm font-bold">
                           <span className="text-[var(--app-text)]">{t.totalExpensesLabel}</span>
-                          <span className="font-mono tabular-nums" style={{ color: 'var(--app-clay)' }}>
+                          <span className="font-mono tabular-nums whitespace-nowrap" style={{ color: 'var(--app-clay)' }}>
                             ¥{report.totalExpenses.toLocaleString()}
                           </span>
                         </div>
                       </div>
 
                       <div
-                        className="p-4 rounded-2xl border flex items-center justify-between gap-3"
+                        className="p-3.5 rounded-xl border flex items-center justify-between gap-3"
                         style={{
                           backgroundColor: 'var(--app-sage-bg)',
                           borderColor: 'var(--app-sage-border)',
                           color: 'var(--app-sage)',
                         }}
                       >
-                        <div>
-                          <span className="text-sm font-bold block">{accountName('青色申告特別控除前の所得金額')}</span>
-                          <span className="text-xs opacity-85 block mt-0.5">
+                        <div className="min-w-0">
+                          <span className="text-xs sm:text-sm font-bold block">{accountName('青色申告特別控除前の所得金額')}</span>
+                          <span className="text-[11px] opacity-85 block mt-0.5 leading-snug">
                             {t.preDeductionHint}
                           </span>
                         </div>
-                        <span className="font-mono tabular-nums text-2xl font-extrabold whitespace-nowrap">
+                        <span className="font-mono tabular-nums text-lg sm:text-xl font-extrabold whitespace-nowrap shrink-0">
                           ¥{report.netIncome.toLocaleString()}
                         </span>
                       </div>
@@ -2451,30 +2633,30 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                   {/* B/S (Official Blue Return Format: 資産+事業主貸 = 負債+事業主借+元入金+所得) */}
                   <div className="app-card rounded-2xl overflow-hidden">
-                    <div className="bg-[var(--app-surface-subtle)] py-4 px-6 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
-                      <h3 className="font-bold text-[var(--app-text)] text-base flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-[var(--app-text-muted)]" />
+                    <div className="bg-[var(--app-surface-subtle)] py-3 px-4 sm:py-3.5 sm:px-5 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+                      <h3 className="font-bold text-[var(--app-text)] text-sm sm:text-base flex items-center gap-1.5 whitespace-nowrap">
+                        <FileText className="w-4 h-4 text-[var(--app-text-muted)] shrink-0" />
                         <span>{t.bsTitle}</span>
                       </h3>
-                      <span className="text-xs font-mono text-[var(--app-text-muted)]">{t.endingBalanceLabel}</span>
+                      <span className="text-[11px] font-mono text-[var(--app-text-muted)] whitespace-nowrap">{t.endingBalanceLabel}</span>
                     </div>
 
-                    <div className="p-6 flex flex-col gap-6">
+                    <div className="p-4 sm:p-5 flex flex-col gap-4 sm:gap-5">
                       {/* Assets + 事業主貸 */}
                       <div>
-                        <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-slate)' }}>
+                        <div className="flex justify-between border-b border-[var(--app-border)] pb-1.5 text-[11px] font-bold" style={{ color: 'var(--app-slate)' }}>
                           <span>{t.assetsSectionBs}</span>
                           <span>{t.balanceYen}</span>
                         </div>
-                        <div className="divide-y divide-[var(--app-border)] text-sm">
+                        <div className="divide-y divide-[var(--app-border)] text-xs sm:text-sm">
                           {bsLeftItems.map((item) => {
                             const localizedTag = localizeBsTag(item.tag);
                             return (
-                              <div key={item.account} className="py-3 flex justify-between gap-3">
-                                <span className="text-[var(--app-text-secondary)] font-medium">
+                              <div key={item.account} className="py-2 flex justify-between gap-3">
+                                <span className="text-[var(--app-text-secondary)] font-medium min-w-0 truncate">
                                   {accountName(item.account)}
                                   {localizedTag && (
-                                    <span className="text-[11px] text-[var(--app-text-muted)] ml-1.5">({localizedTag})</span>
+                                    <span className="text-[10px] text-[var(--app-text-muted)] ml-1">({localizedTag})</span>
                                   )}
                                 </span>
                                 <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
@@ -2484,15 +2666,15 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             );
                           })}
                           {bsLeftItems.length === 0 && (
-                            <div className="py-3 flex justify-between text-[var(--app-text-muted)]">
+                            <div className="py-2 flex justify-between text-[var(--app-text-muted)]">
                               <span>{t.noAssets}</span>
                               <span className="font-mono tabular-nums">¥0</span>
                             </div>
                           )}
                         </div>
-                        <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
+                        <div className="flex justify-between py-2 px-3 mt-1.5 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-xs sm:text-sm font-bold">
                           <span className="text-[var(--app-text)]">{t.bsLeftTotalLabel}</span>
-                          <span className="font-mono tabular-nums text-[var(--app-text)]">
+                          <span className="font-mono tabular-nums text-[var(--app-text)] whitespace-nowrap">
                             ¥{bsReport.bsLeftTotal.toLocaleString()}
                           </span>
                         </div>
@@ -2500,19 +2682,19 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                       {/* Liabilities + 事業主借 + 元入金 + 青色申告特別控除前の所得金額 */}
                       <div>
-                        <div className="flex justify-between border-b border-[var(--app-border)] pb-2 text-xs font-bold" style={{ color: 'var(--app-ochre)' }}>
+                        <div className="flex justify-between border-b border-[var(--app-border)] pb-1.5 text-[11px] font-bold" style={{ color: 'var(--app-ochre)' }}>
                           <span>{t.liabilitiesEquitySectionBs}</span>
                           <span>{t.balanceYen}</span>
                         </div>
-                        <div className="divide-y divide-[var(--app-border)] text-sm">
+                        <div className="divide-y divide-[var(--app-border)] text-xs sm:text-sm">
                           {bsRightItems.map((item) => {
                             const localizedTag = localizeBsTag(item.tag);
                             return (
-                              <div key={item.account} className="py-3 flex justify-between gap-3">
-                                <span className="text-[var(--app-text-secondary)] font-medium">
+                              <div key={item.account} className="py-2 flex justify-between gap-3">
+                                <span className="text-[var(--app-text-secondary)] font-medium min-w-0 truncate">
                                   {accountName(item.account)}
                                   {localizedTag && (
-                                    <span className="text-[11px] text-[var(--app-text-muted)] ml-1.5">({localizedTag})</span>
+                                    <span className="text-[10px] text-[var(--app-text-muted)] ml-1">({localizedTag})</span>
                                   )}
                                 </span>
                                 <span className="font-mono tabular-nums text-[var(--app-text)] font-bold whitespace-nowrap">
@@ -2522,9 +2704,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             );
                           })}
                         </div>
-                        <div className="flex justify-between py-2.5 px-3.5 mt-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-sm font-bold">
+                        <div className="flex justify-between py-2 px-3 mt-1.5 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-xs sm:text-sm font-bold">
                           <span className="text-[var(--app-text)]">{t.bsRightTotalLabel}</span>
-                          <span className="font-mono tabular-nums text-[var(--app-text)]">
+                          <span className="font-mono tabular-nums text-[var(--app-text)] whitespace-nowrap">
                             ¥{bsReport.bsRightTotal.toLocaleString()}
                           </span>
                         </div>
@@ -2532,7 +2714,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                       {/* Real Balance Verification Banner */}
                       <div
-                        className="p-4 rounded-2xl border flex items-center justify-between gap-3 text-sm"
+                        className="p-3 sm:p-3.5 rounded-xl border flex items-center justify-between gap-2 text-xs sm:text-sm"
                         style={
                           bsReport.isBalanced
                             ? {
@@ -2547,15 +2729,15 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                               }
                         }
                       >
-                        <div className="flex items-center gap-2 font-bold">
+                        <div className="flex items-center gap-1.5 font-bold min-w-0">
                           {bsReport.isBalanced ? (
-                            <CheckCircle className="w-5 h-5 shrink-0" />
+                            <CheckCircle className="w-4 h-4 shrink-0" />
                           ) : (
-                            <AlertTriangle className="w-5 h-5 shrink-0" />
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
                           )}
-                          <span>{t.balanceCheckCard}</span>
+                          <span className="truncate">{t.balanceCheckCard}</span>
                         </div>
-                        <span className="font-mono tabular-nums font-extrabold">
+                        <span className="font-mono tabular-nums font-extrabold whitespace-nowrap shrink-0">
                           {bsReport.isBalanced
                             ? t.balanceCheckOk
                             : t.balanceCheckNg(bsReport.balanceDiff.toLocaleString())}
@@ -2584,21 +2766,21 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.22 }}
-                className="flex flex-col gap-6"
+                className="flex flex-col gap-4 sm:gap-5"
               >
                 {/* Sub-navigation */}
-                <div className="app-card p-5 sm:p-6 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="font-bold text-[var(--app-text)] text-base sm:text-lg flex items-center gap-2">
-                      <BookOpen className="w-5 h-5 text-[var(--app-text-muted)]" />
-                      <span>{t.ledgerTitle}</span>
+                <div className="app-card p-3.5 sm:p-5 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="font-bold text-[var(--app-text)] text-sm sm:text-base flex items-center gap-1.5">
+                      <BookOpen className="w-4 h-4 text-[var(--app-text-muted)] shrink-0" />
+                      <span className="truncate">{t.ledgerTitle}</span>
                     </h2>
-                    <p className="text-xs text-[var(--app-text-muted)] mt-1">
+                    <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] mt-0.5 leading-snug">
                       {t.ledgerSubtitle}
                     </p>
                   </div>
 
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar bg-[var(--app-surface-muted)] p-1.5 rounded-xl border border-[var(--app-border)]">
+                  <div className="flex gap-1 overflow-x-auto no-scrollbar bg-[var(--app-surface-muted)] p-1 rounded-xl border border-[var(--app-border)]">
                     {(
                       [
                         { id: 'general', label: t.ledgerGeneral, icon: BookOpen },
@@ -2621,13 +2803,13 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             if (item.id === 'bank') setLedgerAccount('普通預金');
                             if (item.id === 'cash') setLedgerAccount('現金');
                           }}
-                          className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                          className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                             active
                               ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs border border-[var(--app-border)]'
                               : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
                           }`}
                         >
-                          <SubIcon className="w-3.5 h-3.5" />
+                          <SubIcon className="w-3.5 h-3.5 shrink-0" />
                           <span>{item.label}</span>
                         </button>
                       );
@@ -2637,26 +2819,26 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                 {/* MODE 1: SALES LEDGER (売上帳 — 売上/雑収入を正しく集計) */}
                 {ledgerMode === 'sales' && (
-                  <div className="flex flex-col gap-5">
-                    <div className="app-card p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--app-text-muted)]">
+                  <div className="flex flex-col gap-3.5 sm:gap-4">
+                    <div className="app-card p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold tracking-wide text-[var(--app-text-muted)]">
                           {t.blueAuxBook}
                         </span>
-                        <h3 className="text-lg font-bold text-[var(--app-text)] mt-1">{t.salesLedgerTitle}</h3>
-                        <p className="text-xs text-[var(--app-text-muted)] mt-1">
+                        <h3 className="text-sm sm:text-base font-bold text-[var(--app-text)] mt-0.5">{t.salesLedgerTitle}</h3>
+                        <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] mt-0.5 leading-snug">
                           {t.salesLedgerDesc}
                         </p>
                       </div>
-                      <div className="bg-[var(--app-surface-subtle)] px-5 py-4 rounded-2xl border border-[var(--app-border)] sm:min-w-[220px] sm:text-right">
-                        <span className="text-xs text-[var(--app-text-muted)] block">{t.salesLedgerTotalLabel}</span>
+                      <div className="bg-[var(--app-surface-subtle)] px-4 py-3 rounded-xl border border-[var(--app-border)] sm:min-w-[190px] sm:text-right shrink-0">
+                        <span className="text-[11px] text-[var(--app-text-muted)] block whitespace-nowrap">{t.salesLedgerTotalLabel}</span>
                         <span
-                          className="text-2xl font-mono tabular-nums font-extrabold mt-0.5 block"
+                          className="text-lg sm:text-xl font-mono tabular-nums font-extrabold mt-0.5 block whitespace-nowrap"
                           style={{ color: 'var(--app-sage)' }}
                         >
                           ¥{salesNetTotal.toLocaleString()}
                         </span>
-                        <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
+                        <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
                           {t.salesLedgerCount(salesEntries.length)}
                         </span>
                       </div>
@@ -2664,20 +2846,20 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                     <div className="app-card rounded-2xl overflow-hidden">
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse min-w-[540px]">
+                        <table className="w-full text-left border-collapse min-w-[500px]">
                           <thead>
-                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">{t.salesDateCol}</th>
-                              <th className="py-3.5 px-4">{t.salesAccountCol}</th>
-                              <th className="py-3.5 px-4">{t.salesSettlementCol}</th>
-                              <th className="py-3.5 px-4 text-right">{t.salesAmountCol}</th>
-                              <th className="py-3.5 px-5">{t.thDescription}</th>
+                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
+                              <th className="py-2.5 px-3.5 sm:px-4 whitespace-nowrap">{t.salesDateCol}</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">{t.salesAccountCol}</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">{t.salesSettlementCol}</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.salesAmountCol}</th>
+                              <th className="py-2.5 px-3.5 sm:px-4">{t.thDescription}</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[var(--app-border)] text-sm">
+                          <tbody className="divide-y divide-[var(--app-border)] text-xs sm:text-sm">
                             {salesEntries.length === 0 ? (
                               <tr>
-                                <td colSpan={5} className="text-center py-12 text-[var(--app-text-muted)]">
+                                <td colSpan={5} className="text-center py-10 text-xs text-[var(--app-text-muted)]">
                                   {t.salesEmpty}
                                 </td>
                               </tr>
@@ -2689,22 +2871,22 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                                 const counterAcc = isCreditRev ? row.debitAccount : row.creditAccount;
                                 return (
                                   <tr key={row.id} className="hover:bg-[var(--app-surface-subtle)]">
-                                    <td className="py-4 px-5 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
+                                    <td className="py-2.5 px-3.5 sm:px-4 font-mono tabular-nums text-[11px] sm:text-xs text-[var(--app-text-muted)] whitespace-nowrap">
                                       {row.date}
                                     </td>
-                                    <td className="py-4 px-4 font-bold" style={{ color: 'var(--app-sage)' }}>
+                                    <td className="py-2.5 px-3 font-bold whitespace-nowrap" style={{ color: 'var(--app-sage)' }}>
                                       {accountName(revAcc)}
                                     </td>
-                                    <td className="py-4 px-4 text-[var(--app-text-secondary)] font-medium">
+                                    <td className="py-2.5 px-3 text-[var(--app-text-secondary)] font-medium whitespace-nowrap">
                                       {accountName(counterAcc)}
                                     </td>
                                     <td
-                                      className="py-4 px-4 text-right font-mono tabular-nums font-bold whitespace-nowrap"
+                                      className="py-2.5 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap"
                                       style={{ color: amount >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
                                     >
                                       {amount >= 0 ? '+' : ''}¥{amount.toLocaleString()}
                                     </td>
-                                    <td className="py-4 px-5 text-[var(--app-text)]">{row.description}</td>
+                                    <td className="py-2.5 px-3.5 sm:px-4 text-[var(--app-text)]">{row.description}</td>
                                   </tr>
                                 );
                               })
@@ -2718,26 +2900,26 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                 {/* MODE 2: EXPENSE LEDGER (経費帳) */}
                 {ledgerMode === 'expense' && (
-                  <div className="flex flex-col gap-5">
-                    <div className="app-card p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--app-text-muted)]">
+                  <div className="flex flex-col gap-3.5 sm:gap-4">
+                    <div className="app-card p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold tracking-wide text-[var(--app-text-muted)]">
                           {t.blueAuxBook}
                         </span>
-                        <h3 className="text-lg font-bold text-[var(--app-text)] mt-1">{t.expenseLedgerTitle}</h3>
-                        <p className="text-xs text-[var(--app-text-muted)] mt-1">
+                        <h3 className="text-sm sm:text-base font-bold text-[var(--app-text)] mt-0.5">{t.expenseLedgerTitle}</h3>
+                        <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] mt-0.5 leading-snug">
                           {t.expenseLedgerDesc}
                         </p>
                       </div>
-                      <div className="bg-[var(--app-surface-subtle)] px-5 py-4 rounded-2xl border border-[var(--app-border)] sm:min-w-[220px] sm:text-right">
-                        <span className="text-xs text-[var(--app-text-muted)] block">{t.expenseLedgerTotalLabel}</span>
+                      <div className="bg-[var(--app-surface-subtle)] px-4 py-3 rounded-xl border border-[var(--app-border)] sm:min-w-[190px] sm:text-right shrink-0">
+                        <span className="text-[11px] text-[var(--app-text-muted)] block whitespace-nowrap">{t.expenseLedgerTotalLabel}</span>
                         <span
-                          className="text-2xl font-mono tabular-nums font-extrabold mt-0.5 block"
+                          className="text-lg sm:text-xl font-mono tabular-nums font-extrabold mt-0.5 block whitespace-nowrap"
                           style={{ color: 'var(--app-clay)' }}
                         >
                           ¥{expenseNetTotal.toLocaleString()}
                         </span>
-                        <span className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
+                        <span className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums whitespace-nowrap">
                           {t.expenseLedgerCount(expenseEntries.length)}
                         </span>
                       </div>
@@ -2745,20 +2927,20 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                     <div className="app-card rounded-2xl overflow-hidden">
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse min-w-[540px]">
+                        <table className="w-full text-left border-collapse min-w-[500px]">
                           <thead>
-                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">{t.expenseDateCol}</th>
-                              <th className="py-3.5 px-4">{t.expenseAccountCol}</th>
-                              <th className="py-3.5 px-4">{t.expensePaymentCol}</th>
-                              <th className="py-3.5 px-4 text-right">{t.salesAmountCol}</th>
-                              <th className="py-3.5 px-5">{t.thDescription}</th>
+                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
+                              <th className="py-2.5 px-3.5 sm:px-4 whitespace-nowrap">{t.expenseDateCol}</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">{t.expenseAccountCol}</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">{t.expensePaymentCol}</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.salesAmountCol}</th>
+                              <th className="py-2.5 px-3.5 sm:px-4">{t.thDescription}</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[var(--app-border)] text-sm">
+                          <tbody className="divide-y divide-[var(--app-border)] text-xs sm:text-sm">
                             {expenseEntries.length === 0 ? (
                               <tr>
-                                <td colSpan={5} className="text-center py-12 text-[var(--app-text-muted)]">
+                                <td colSpan={5} className="text-center py-10 text-xs text-[var(--app-text-muted)]">
                                   {t.expenseEmpty}
                                 </td>
                               </tr>
@@ -2770,12 +2952,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                                 const payAcc = isDebitExp ? row.creditAccount : row.debitAccount;
                                 return (
                                   <tr key={row.id} className="hover:bg-[var(--app-surface-subtle)]">
-                                    <td className="py-4 px-5 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
+                                    <td className="py-2.5 px-3.5 sm:px-4 font-mono tabular-nums text-[11px] sm:text-xs text-[var(--app-text-muted)] whitespace-nowrap">
                                       {row.date}
                                     </td>
-                                    <td className="py-4 px-4 whitespace-nowrap">
+                                    <td className="py-2.5 px-3 whitespace-nowrap">
                                       <span
-                                        className="px-2.5 py-1 rounded-lg text-xs font-bold border"
+                                        className="px-2 py-0.5 rounded-md text-[11px] font-bold border"
                                         style={{
                                           color: 'var(--app-clay)',
                                           backgroundColor: 'var(--app-clay-bg)',
@@ -2785,11 +2967,11 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                                         {accountName(expAcc)}
                                       </span>
                                     </td>
-                                    <td className="py-4 px-4 text-[var(--app-text-secondary)] font-medium">{accountName(payAcc)}</td>
-                                    <td className="py-4 px-4 text-right font-mono tabular-nums font-bold text-[var(--app-text)] whitespace-nowrap">
+                                    <td className="py-2.5 px-3 text-[var(--app-text-secondary)] font-medium whitespace-nowrap">{accountName(payAcc)}</td>
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-[var(--app-text)] whitespace-nowrap">
                                       ¥{amount.toLocaleString()}
                                     </td>
-                                    <td className="py-4 px-5 text-[var(--app-text)]">{row.description}</td>
+                                    <td className="py-2.5 px-3.5 sm:px-4 text-[var(--app-text)]">{row.description}</td>
                                   </tr>
                                 );
                               })
@@ -2803,31 +2985,31 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
                 {/* MODE 3: GENERAL LEDGER / BANK / CASH */}
                 {(ledgerMode === 'general' || ledgerMode === 'bank' || ledgerMode === 'cash') && (
-                  <div className="flex flex-col gap-5">
-                    <div className="app-card p-6 rounded-2xl space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <h3 className="font-bold text-[var(--app-text)] text-base sm:text-lg">
+                  <div className="flex flex-col gap-3.5 sm:gap-4">
+                    <div className="app-card p-4 sm:p-5 rounded-2xl space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-[var(--app-text)] text-sm sm:text-base">
                             {ledgerMode === 'bank'
                               ? t.bankBookTitle
                               : ledgerMode === 'cash'
                                 ? t.cashBookTitle
                                 : t.generalLedgerTitle}
                           </h3>
-                          <p className="text-xs text-[var(--app-text-muted)] mt-1">
+                          <p className="text-[11px] sm:text-xs text-[var(--app-text-muted)] mt-0.5 leading-snug">
                             {t.generalLedgerDesc}
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          <label htmlFor="ledger-acc-select" className="text-xs font-semibold text-[var(--app-text-muted)] whitespace-nowrap">
+                        <div className="flex items-center gap-2 shrink-0">
+                          <label htmlFor="ledger-acc-select" className="text-[11px] sm:text-xs font-semibold text-[var(--app-text-muted)] whitespace-nowrap">
                             {t.targetAccountLabel}
                           </label>
                           <select
                             id="ledger-acc-select"
                             value={ledgerAccount}
                             onChange={(e) => setLedgerAccount(e.target.value)}
-                            className="h-[44px] px-3.5 rounded-xl app-input text-sm font-bold desktop-compact"
+                            className="h-[36px] px-3 rounded-xl app-input text-xs sm:text-sm font-bold desktop-compact"
                           >
                             {ACCOUNT_LIST.map((acc) => (
                               <option key={acc.name} value={acc.name}>
@@ -2838,36 +3020,36 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         </div>
                       </div>
 
-                      <div className="bg-[var(--app-surface-subtle)] px-4 py-3 rounded-xl border border-[var(--app-border)] text-xs text-[var(--app-text-secondary)]">
-                        <strong className="text-[var(--app-text)] mr-2">{accountName(ledgerAccount)}</strong>
+                      <div className="bg-[var(--app-surface-subtle)] px-3.5 py-2.5 rounded-xl border border-[var(--app-border)] text-[11px] sm:text-xs text-[var(--app-text-secondary)] leading-relaxed">
+                        <strong className="text-[var(--app-text)] mr-1.5">{accountName(ledgerAccount)}</strong>
                         <span>{accountDesc(ledgerAccount)}</span>
                       </div>
                     </div>
 
                     <div className="app-card rounded-2xl overflow-hidden">
-                      <div className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] py-3.5 px-5 flex items-center justify-between text-xs font-semibold">
-                        <span className="text-[var(--app-text)]">{t.ledgerDetailHeader(accountName(ledgerAccount))}</span>
-                        <span className="font-mono tabular-nums text-[var(--app-text-muted)]">
+                      <div className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] py-2.5 px-3.5 sm:px-4 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-semibold">
+                        <span className="text-[var(--app-text)] truncate">{t.ledgerDetailHeader(accountName(ledgerAccount))}</span>
+                        <span className="font-mono tabular-nums text-[var(--app-text-muted)] whitespace-nowrap shrink-0">
                           {t.finalBalanceLabel} ¥{(ledgerDisplayRows.length > 0 ? ledgerDisplayRows[0].balance : 0).toLocaleString()}
                         </span>
                       </div>
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse min-w-[640px]">
+                        <table className="w-full text-left border-collapse min-w-[600px]">
                           <thead>
-                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-xs font-semibold">
-                              <th className="py-3.5 px-5">{t.thDate}</th>
-                              <th className="py-3.5 px-4">{t.counterAccountCol}</th>
-                              <th className="py-3.5 px-4 text-right">{t.debitCol}</th>
-                              <th className="py-3.5 px-4 text-right">{t.creditCol}</th>
-                              <th className="py-3.5 px-4 text-right">{t.changeCol}</th>
-                              <th className="py-3.5 px-4 text-right text-[var(--app-text)]">{t.runningBalanceCol}</th>
-                              <th className="py-3.5 px-5">{t.thDescription}</th>
+                            <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
+                              <th className="py-2.5 px-3.5 sm:px-4 whitespace-nowrap">{t.thDate}</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">{t.counterAccountCol}</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.debitCol}</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.creditCol}</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.changeCol}</th>
+                              <th className="py-2.5 px-3 text-right text-[var(--app-text)] whitespace-nowrap">{t.runningBalanceCol}</th>
+                              <th className="py-2.5 px-3.5 sm:px-4">{t.thDescription}</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[var(--app-border)] text-sm">
+                          <tbody className="divide-y divide-[var(--app-border)] text-xs sm:text-sm">
                             {ledgerDisplayRows.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="text-center py-12 text-[var(--app-text-muted)]">
+                                <td colSpan={7} className="text-center py-10 text-xs text-[var(--app-text-muted)]">
                                   {t.ledgerEmpty(accountName(ledgerAccount))}
                                 </td>
                               </tr>
@@ -2877,29 +3059,29 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                                 const counterAccount = isDebited ? row.creditAccount : row.debitAccount;
                                 return (
                                   <tr key={row.id} className="hover:bg-[var(--app-surface-subtle)]">
-                                    <td className="py-4 px-5 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
+                                    <td className="py-2.5 px-3.5 sm:px-4 font-mono tabular-nums text-[11px] sm:text-xs text-[var(--app-text-muted)] whitespace-nowrap">
                                       {row.date}
                                     </td>
-                                    <td className="py-4 px-4 font-semibold text-[var(--app-text)] whitespace-nowrap">
+                                    <td className="py-2.5 px-3 font-semibold text-[var(--app-text)] whitespace-nowrap">
                                       {accountName(counterAccount)}
                                     </td>
-                                    <td className="py-4 px-4 text-right font-mono tabular-nums text-[var(--app-text-secondary)]">
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--app-text-secondary)] whitespace-nowrap">
                                       {isDebited ? `¥${row.debitAmount.toLocaleString()}` : '—'}
                                     </td>
-                                    <td className="py-4 px-4 text-right font-mono tabular-nums text-[var(--app-text-secondary)]">
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--app-text-secondary)] whitespace-nowrap">
                                       {!isDebited ? `¥${row.creditAmount.toLocaleString()}` : '—'}
                                     </td>
                                     <td
-                                      className="py-4 px-4 text-right font-mono tabular-nums font-bold"
+                                      className="py-2.5 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap"
                                       style={{ color: row.change >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
                                     >
                                       {row.change > 0 ? '+' : ''}
                                       {row.change.toLocaleString()}
                                     </td>
-                                    <td className="py-4 px-4 text-right font-mono tabular-nums font-extrabold text-[var(--app-text)] bg-[var(--app-surface-subtle)]">
+                                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-extrabold text-[var(--app-text)] bg-[var(--app-surface-subtle)] whitespace-nowrap">
                                       ¥{row.balance.toLocaleString()}
                                     </td>
-                                    <td className="py-4 px-5 text-[var(--app-text-secondary)] max-w-xs truncate" title={row.description}>
+                                    <td className="py-2.5 px-3.5 sm:px-4 text-[var(--app-text-secondary)] max-w-xs truncate" title={row.description}>
                                       {row.description}
                                     </td>
                                   </tr>
@@ -2923,19 +3105,19 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.22 }}
-                className="flex flex-col gap-6"
+                className="flex flex-col gap-4 sm:gap-5"
               >
-                <div className="rounded-2xl p-6 sm:p-7 bg-[var(--app-accent)] text-[var(--app-accent-text)] flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-md">
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-white/12 flex items-center justify-center shrink-0">
-                      <FolderArchive className="w-6 h-6" />
+                <div className="rounded-2xl p-4 sm:p-6 bg-[var(--app-accent)] text-[var(--app-accent-text)] flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/12 flex items-center justify-center shrink-0">
+                      <FolderArchive className="w-5 h-5" />
                     </div>
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-semibold opacity-80 block">
+                    <div className="space-y-1 min-w-0">
+                      <span className="text-[11px] font-semibold opacity-80 block">
                         {t.docsRetentionBadge}
                       </span>
-                      <h2 className="text-lg font-bold tracking-tight">{t.docsTitle}</h2>
-                      <p className="text-xs opacity-80 max-w-2xl leading-relaxed">
+                      <h2 className="text-base sm:text-lg font-bold tracking-tight">{t.docsTitle}</h2>
+                      <p className="text-[11px] sm:text-xs opacity-80 max-w-2xl leading-relaxed">
                         {t.docsSubtitle}
                       </p>
                     </div>
@@ -2946,32 +3128,32 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                       playFeedback('tap');
                       documentFileInputRef.current?.click();
                     }}
-                    className="min-h-[48px] px-5 bg-[var(--app-surface)] text-[var(--app-text)] font-bold text-sm rounded-xl inline-flex items-center justify-center gap-2 tap-scale cursor-pointer shrink-0"
+                    className="min-h-[40px] sm:min-h-[44px] px-4 bg-[var(--app-surface)] text-[var(--app-text)] font-bold text-xs sm:text-sm rounded-xl inline-flex items-center justify-center gap-1.5 tap-scale cursor-pointer shrink-0 whitespace-nowrap"
                   >
-                    <FileUp className="w-4 h-4" />
+                    <FileUp className="w-4 h-4 shrink-0" />
                     <span>{t.docsAddBtn}</span>
                   </button>
                 </div>
 
                 {activeDocs.length === 0 ? (
-                  <div className="app-card rounded-2xl border-dashed p-12 text-center flex flex-col items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] flex items-center justify-center text-[var(--app-text-muted)]">
-                      <Paperclip className="w-6 h-6" />
+                  <div className="app-card rounded-2xl border-dashed p-8 sm:p-10 text-center flex flex-col items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] flex items-center justify-center text-[var(--app-text-muted)]">
+                      <Paperclip className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="font-bold text-[var(--app-text)] text-base">{t.docsEmptyTitle}</h3>
-                      <p className="text-sm text-[var(--app-text-muted)] mt-1">
+                      <h3 className="font-bold text-[var(--app-text)] text-sm sm:text-base">{t.docsEmptyTitle}</h3>
+                      <p className="text-xs sm:text-sm text-[var(--app-text-muted)] mt-1">
                         {t.docsEmptyDesc}
                       </p>
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                     {activeDocs.map((doc) => (
-                      <div key={doc.id} className="app-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                      <div key={doc.id} className="app-card rounded-2xl p-4 flex flex-col justify-between gap-3">
                         <div className="flex items-start gap-3">
                           <div
-                            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border"
+                            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
                             style={
                               doc.fileType === 'pdf'
                                 ? { backgroundColor: 'var(--app-clay-bg)', color: 'var(--app-clay)', borderColor: 'var(--app-clay-border)' }
@@ -2981,38 +3163,38 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             }
                           >
                             {doc.fileType === 'pdf' ? (
-                              <FileText className="w-5 h-5" />
+                              <FileText className="w-4.5 h-4.5" />
                             ) : doc.fileType === 'spreadsheet' ? (
-                              <ExcelIcon className="w-5 h-5" />
+                              <ExcelIcon className="w-4.5 h-4.5" />
                             ) : (
-                              <Paperclip className="w-5 h-5" />
+                              <Paperclip className="w-4.5 h-4.5" />
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between text-[11px] text-[var(--app-text-muted)]">
-                              <span className="font-mono">{doc.fileSizeText}</span>
-                              <span>{t.docsRetentionShort}</span>
+                            <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-[var(--app-text-muted)] gap-2">
+                              <span className="font-mono whitespace-nowrap">{doc.fileSizeText}</span>
+                              <span className="whitespace-nowrap">{t.docsRetentionShort}</span>
                             </div>
-                            <h4 className="font-bold text-[var(--app-text)] text-sm truncate mt-0.5" title={doc.fileName}>
+                            <h4 className="font-bold text-[var(--app-text)] text-xs sm:text-sm truncate mt-0.5" title={doc.fileName}>
                               {doc.fileName}
                             </h4>
-                            <p className="text-xs text-[var(--app-text-muted)] font-mono tabular-nums mt-0.5">
+                            <p className="text-[11px] text-[var(--app-text-muted)] font-mono tabular-nums mt-0.5">
                               {doc.uploadedAt}
                             </p>
                           </div>
                         </div>
 
-                        <div className="bg-[var(--app-surface-subtle)] rounded-xl p-3.5 border border-[var(--app-border)] text-xs space-y-1">
+                        <div className="bg-[var(--app-surface-subtle)] rounded-xl p-3 border border-[var(--app-border)] text-[11px] sm:text-xs space-y-1">
                           <div className="flex items-center justify-between text-[var(--app-text-secondary)]">
                             <span>{t.docsExtractedLabel}</span>
                             <strong className="font-mono tabular-nums text-[var(--app-text)]">
                               {doc.parsedEntriesCount}{t.countUnit ? ` ${t.countUnit}` : ''}
                             </strong>
                           </div>
-                          {doc.note && <p className="text-[var(--app-text-muted)] line-clamp-2">{doc.note}</p>}
+                          {doc.note && <p className="text-[var(--app-text-muted)] line-clamp-2 leading-relaxed">{doc.note}</p>}
                         </div>
 
-                        <div className="flex items-center justify-between pt-3 border-t border-[var(--app-border)] gap-2">
+                        <div className="flex items-center justify-between pt-2.5 border-t border-[var(--app-border)] gap-2">
                           {doc.fileData ? (
                             <button
                               type="button"
@@ -3020,13 +3202,13 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                                 playFeedback('tap');
                                 setPreviewDoc(doc);
                               }}
-                              className="min-h-[42px] px-3.5 rounded-xl bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)] border border-[var(--app-border)] text-xs font-semibold text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer"
+                              className="min-h-[36px] px-3 rounded-xl bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)] border border-[var(--app-border)] text-[11px] sm:text-xs font-semibold text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
                             >
-                              <Eye className="w-4 h-4" />
+                              <Eye className="w-3.5 h-3.5" />
                               <span>{t.docsPreviewBtn}</span>
                             </button>
                           ) : (
-                            <span className="text-xs text-[var(--app-text-muted)]">{t.docsMetadataOnly}</span>
+                            <span className="text-[11px] text-[var(--app-text-muted)]">{t.docsMetadataOnly}</span>
                           )}
 
                           <div className="flex items-center gap-1">
@@ -3034,7 +3216,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                               <a
                                 href={doc.fileData}
                                 download={doc.fileName}
-                                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl text-[var(--app-text-secondary)] hover:bg-[var(--app-surface-muted)] tap-scale"
+                                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-[var(--app-text-secondary)] hover:bg-[var(--app-surface-muted)] tap-scale"
                                 aria-label={t.docsDownloadAria}
                               >
                                 <Download className="w-4 h-4" />
@@ -3043,7 +3225,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             <button
                               type="button"
                               onClick={() => handleDeleteDoc(doc.id)}
-                              className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] tap-scale cursor-pointer"
+                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] tap-scale cursor-pointer"
                               aria-label={t.moveToTrashLabel}
                             >
                               <Trash2 className="w-4 h-4" />
@@ -3059,23 +3241,23 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           </AnimatePresence>
         </main>
 
-        {/* Footer (Theme-coordinated) */}
+        {/* Footer (Theme-coordinated, minimal) */}
         <footer
-          className="mt-auto border-t pb-28 md:pb-8 print:hidden"
+          className="mt-auto border-t pb-20 md:pb-8 print:hidden"
           style={{
             backgroundColor: 'var(--app-footer-bg)',
             borderColor: 'var(--app-footer-border)',
             color: 'var(--app-footer-text)',
           }}
         >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-5">
+          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-col gap-4">
             <div
-              className="rounded-2xl p-4 sm:p-5 border flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              className="rounded-xl p-3.5 sm:p-4 border flex flex-col lg:flex-row lg:items-center justify-between gap-3"
               style={{ backgroundColor: 'var(--app-footer-surface)', borderColor: 'var(--app-footer-border)' }}
             >
-              <div className="space-y-1">
-                <span className="text-xs font-bold block">{t.footerTaxTitle}</span>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--app-footer-muted)' }}>
+              <div className="space-y-0.5 min-w-0">
+                <span className="text-[11px] sm:text-xs font-bold block">{t.footerTaxTitle}</span>
+                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--app-footer-muted)' }}>
                   {t.footerTaxDesc}
                 </p>
               </div>
@@ -3084,37 +3266,37 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                   href="https://www.e-tax.nta.go.jp/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                  className="px-3 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 whitespace-nowrap"
                   style={{ borderColor: 'var(--app-footer-border)' }}
                 >
                   <span>{t.footerEtax}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="w-3 h-3 shrink-0" />
                 </a>
                 <a
                   href="https://www.nta.go.jp/taxes/shiraberu/shinkoku/tokushu/index.htm"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                  className="px-3 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 whitespace-nowrap"
                   style={{ borderColor: 'var(--app-footer-border)' }}
                 >
                   <span>{t.footerNta}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="w-3 h-3 shrink-0" />
                 </a>
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs" style={{ color: 'var(--app-footer-muted)' }}>
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--app-footer-muted)' }}>
               <span>{t.footerCopyright}</span>
-              <div className="flex flex-wrap items-center gap-3">
-                <button type="button" onClick={() => { setLegalModalTab('terms'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button type="button" onClick={() => { setLegalModalTab('terms'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer whitespace-nowrap">
                   {t.legalTerms}
                 </button>
                 <span>/</span>
-                <button type="button" onClick={() => { setLegalModalTab('disclaimer'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer">
+                <button type="button" onClick={() => { setLegalModalTab('disclaimer'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer whitespace-nowrap">
                   {t.legalDisclaimer}
                 </button>
                 <span>/</span>
-                <button type="button" onClick={() => { setLegalModalTab('privacy'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer">
+                <button type="button" onClick={() => { setLegalModalTab('privacy'); setShowDisclaimerModal(true); }} className="hover:underline cursor-pointer whitespace-nowrap">
                   {t.legalPrivacy}
                 </button>
               </div>
@@ -3122,99 +3304,16 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           </div>
         </footer>
 
-        {/* Desktop Unified Persistent Bottom-Right "+ Add Entry" Button (opens QuickEntrySheet) */}
+        {/* Unified Floating "+ Add Entry" Button for Mobile & Desktop (opens QuickEntrySheet) */}
         <button
           type="button"
           onClick={() => openQuickSheet('manual')}
-          className="hidden md:inline-flex fixed bottom-6 right-6 z-40 h-14 px-6 rounded-full bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-sm items-center gap-2 shadow-xl tap-scale cursor-pointer print:hidden"
+          className="inline-flex fixed bottom-[calc(env(safe-area-inset-bottom,0px)+16px)] right-4 md:bottom-6 md:right-6 z-40 h-11 sm:h-12 px-4 sm:px-5 rounded-full bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-xs sm:text-sm items-center gap-1.5 shadow-lg tap-scale cursor-pointer print:hidden whitespace-nowrap"
           aria-label={t.addEntryBtn}
         >
-          <Plus className="w-5 h-5" strokeWidth={2.5} />
+          <Plus className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" strokeWidth={2.5} />
           <span>{t.addEntryBtn}</span>
         </button>
-
-        {/* Mobile Bottom Navigation Bar: Balanced 5-slot symmetry with unified center "+" button */}
-        <nav
-          aria-label="Mobile Navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 pb-safe app-header-glass border-t print:hidden"
-        >
-          <div className="grid grid-cols-5 items-end h-[68px] max-w-lg mx-auto px-1 pb-1.5">
-            {/* Left 2 Tabs */}
-            {(
-              [
-                { id: 'journal', label: t.navJournal, icon: FileSpreadsheet },
-                { id: 'report', label: t.navReportMobile, icon: BarChart3 },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    playFeedback('tap');
-                    setActiveTab(tab.id);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[50px] px-0.5 flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer min-w-0 ${
-                    isActive ? 'text-[var(--app-text)] font-bold' : 'text-[var(--app-text-muted)] font-medium'
-                  }`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.3 : 1.75} />
-                  <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">{tab.label}</span>
-                </button>
-              );
-            })}
-
-            {/* Center Persistent Elevated "+ Add" Button */}
-            <div className="flex flex-col items-center justify-end -mt-6 min-w-0">
-              <button
-                type="button"
-                onClick={() => openQuickSheet('manual')}
-                aria-label={t.addEntryBtn}
-                className="flex flex-col items-center gap-1 tap-scale cursor-pointer group max-w-full"
-              >
-                <span className="w-13 h-13 rounded-full bg-[var(--app-accent)] group-hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] flex items-center justify-center shadow-lg border-4 border-[var(--app-bg)]">
-                  <Plus className="w-6 h-6" strokeWidth={2.6} />
-                </span>
-                <span className="text-[10px] sm:text-[11px] font-bold text-[var(--app-text)] leading-none whitespace-nowrap truncate max-w-full">
-                  {t.addEntryBtn}
-                </span>
-              </button>
-            </div>
-
-            {/* Right 2 Tabs */}
-            {(
-              [
-                { id: 'ledger', label: t.navLedgerMobile, icon: BookOpen },
-                { id: 'documents', label: t.navDocumentsMobile, icon: FolderArchive },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    playFeedback('tap');
-                    setActiveTab(tab.id);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[50px] px-0.5 flex flex-col items-center justify-center gap-1 rounded-xl tap-scale cursor-pointer min-w-0 ${
-                    isActive ? 'text-[var(--app-text)] font-bold' : 'text-[var(--app-text-muted)] font-medium'
-                  }`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" strokeWidth={isActive ? 2.3 : 1.75} />
-                  <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
 
         {/* Bottom-Sheet Quick Entry / Edit Modal */}
         <QuickEntrySheet
