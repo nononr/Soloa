@@ -21,6 +21,7 @@ import {
   Upload,
   Lock,
   RotateCcw,
+  BarChart3,
 } from 'lucide-react';
 import { AppTheme, UserSettings } from '../types';
 import { playFeedback } from '../utils/soundEngine';
@@ -265,6 +266,74 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              </section>
+
+              {/* セクション2.5: 表示設定（収支グラフ ON/OFF） */}
+              <section className="space-y-3">
+                <h3 className="text-xs font-semibold tracking-wider text-[var(--app-text-muted)] px-1 flex items-center gap-1.5">
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>
+                    {settings.language === 'en'
+                      ? 'Display'
+                      : settings.language === 'ko'
+                        ? '화면 표시'
+                        : settings.language === 'zh'
+                          ? '显示设置'
+                          : '表示設定'}
+                  </span>
+                </h3>
+                <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)] overflow-hidden">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3 min-h-[56px]">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <BarChart3 className="w-5 h-5 text-[var(--app-text-secondary)] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-base font-medium text-[var(--app-text)] leading-snug">
+                          {settings.language === 'en'
+                            ? 'Show Cashflow Chart'
+                            : settings.language === 'ko'
+                              ? '수지 그래프 표시'
+                              : settings.language === 'zh'
+                                ? '显示收支图表'
+                                : '収支グラフを表示'}
+                        </div>
+                        <div className="text-xs text-[var(--app-text-muted)]">
+                          {settings.language === 'en'
+                            ? 'Display monthly revenue, expense & profit chart'
+                            : settings.language === 'ko'
+                              ? '월별 매출·경비·순이익 추이 그래프를 표시합니다'
+                              : settings.language === 'zh'
+                                ? '展示按月营业收入、费用与利润趋势图'
+                                : '月別の売上・経費・純利益グラフを表示します'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.showIncomeChart}
+                      aria-label="Show Income Expense Chart"
+                      onClick={() => {
+                        const next = { ...settings, showIncomeChart: !settings.showIncomeChart };
+                        onUpdateSettings(next);
+                        playFeedback('tap');
+                      }}
+                      className="min-w-[52px] min-h-[44px] flex items-center justify-end cursor-pointer tap-scale shrink-0"
+                    >
+                      <span
+                        className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors duration-200 ${
+                          settings.showIncomeChart ? 'bg-[var(--app-accent)]' : 'bg-[var(--app-border-strong)]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full bg-[var(--app-surface)] shadow-sm transition-transform duration-200 ${
+                            settings.showIncomeChart ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </section>
 

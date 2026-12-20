@@ -50,6 +50,10 @@ export function loadUserSettings(): UserSettings {
         parsed.language === 'zh'
           ? parsed.language
           : DEFAULT_USER_SETTINGS.language,
+      showIncomeChart:
+        typeof parsed.showIncomeChart === 'boolean'
+          ? parsed.showIncomeChart
+          : DEFAULT_USER_SETTINGS.showIncomeChart,
     };
     currentSettings = merged;
     return merged;

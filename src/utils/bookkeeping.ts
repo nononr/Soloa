@@ -1,5 +1,8 @@
-import { JournalEntry, BookkeepingReport, ACCOUNT_LIST, AccountType } from '../types';
+import { JournalEntry, BookkeepingReport, ACCOUNT_LIST, AccountType, BalanceDiagnostics, BookkeepingIssue } from '../types';
 import * as XLSX from 'xlsx';
+
+const KNOWN_ACCOUNT_SET = new Set<string>([...ACCOUNT_LIST.map(a => a.name), '売上高']);
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Resolve the accounting category of an account name.
@@ -167,6 +170,233 @@ export function calculateReport(entries: JournalEntry[]): BookkeepingReport {
       ...otherEquity,
     ],
   };
+}
+
+/**
+ * Diagnose exact locations and causes of any double-entry imbalance or invalid journal entries.
+ */
+export function diagnoseBookkeepingIssues(
+  entries: JournalEntry[],
+  precomputedReport?: BookkeepingReport
+): BalanceDiagnostics {
+  const report = precomputedReport ?? calculateReport(entries);
+  const issues: BookkeepingIssue[] = [];
+  const errorEntryIdSet = new Set<string>();
+  const warningEntryIdSet = new Set<string>();
+
+  entries.forEach((entry, idx) => {
+    const dAmt = Number(entry.debitAmount);
+    const cAmt = Number(entry.creditAmount);
+    const debitValidNum = Number.isFinite(dAmt);
+    const creditValidNum = Number.isFinite(cAmt);
+
+    // 1. Debit vs Credit amount mismatch
+    if (debitValidNum && creditValidNum && dAmt !== cAmt) {
+      errorEntryIdSet.add(entry.id);
+      issues.push({
+        id: `mismatch-${entry.id}`,
+        type: 'debit_credit_mismatch',
+        severity: 'error',
+        entryId: entry.id,
+        entryIndex: idx + 1,
+        date: entry.date,
+        description: entry.description,
+        debitAccount: entry.debitAccount,
+        creditAccount: entry.creditAccount,
+        debitAmount: dAmt,
+        creditAmount: cAmt,
+        diff: dAmt - cAmt,
+      });
+    }
+
+    // 2. Non-positive or NaN amount
+    if (!debitValidNum || !creditValidNum || dAmt <= 0 || cAmt <= 0) {
+      errorEntryIdSet.add(entry.id);
+      issues.push({
+        id: `amount-${entry.id}`,
+        type: 'invalid_amount',
+        severity: 'error',
+        entryId: entry.id,
+        entryIndex: idx + 1,
+        date: entry.date,
+        description: entry.description,
+        debitAccount: entry.debitAccount,
+        creditAccount: entry.creditAccount,
+        debitAmount: debitValidNum ? dAmt : 0,
+        creditAmount: creditValidNum ? cAmt : 0,
+      });
+    }
+
+    // 3. Unknown or missing account names
+    const debitUnknown = !entry.debitAccount || !KNOWN_ACCOUNT_SET.has(entry.debitAccount);
+    const creditUnknown = !entry.creditAccount || !KNOWN_ACCOUNT_SET.has(entry.creditAccount);
+    if (debitUnknown || creditUnknown) {
+      errorEntryIdSet.add(entry.id);
+      issues.push({
+        id: `account-${entry.id}`,
+        type: 'unknown_account',
+        severity: 'error',
+        entryId: entry.id,
+        entryIndex: idx + 1,
+        date: entry.date,
+        description: entry.description,
+        debitAccount: entry.debitAccount,
+        creditAccount: entry.creditAccount,
+        debitAmount: debitValidNum ? dAmt : 0,
+        creditAmount: creditValidNum ? cAmt : 0,
+        invalidField: debitUnknown && creditUnknown ? 'both' : debitUnknown ? 'debit' : 'credit',
+      });
+    }
+
+    // 4. Same debit & credit account (warning)
+    if (entry.debitAccount && entry.creditAccount && entry.debitAccount === entry.creditAccount) {
+      warningEntryIdSet.add(entry.id);
+      issues.push({
+        id: `same-${entry.id}`,
+        type: 'same_account',
+        severity: 'warning',
+        entryId: entry.id,
+        entryIndex: idx + 1,
+        date: entry.date,
+        description: entry.description,
+        debitAccount: entry.debitAccount,
+        creditAccount: entry.creditAccount,
+        debitAmount: debitValidNum ? dAmt : 0,
+        creditAmount: creditValidNum ? cAmt : 0,
+      });
+    }
+
+    // 5. Missing or malformed date (warning)
+    if (!entry.date || !ISO_DATE_RE.test(entry.date)) {
+      warningEntryIdSet.add(entry.id);
+      issues.push({
+        id: `date-${entry.id}`,
+        type: 'invalid_date',
+        severity: 'warning',
+        entryId: entry.id,
+        entryIndex: idx + 1,
+        date: entry.date,
+        description: entry.description,
+        debitAccount: entry.debitAccount,
+        creditAccount: entry.creditAccount,
+        debitAmount: debitValidNum ? dAmt : 0,
+        creditAmount: creditValidNum ? cAmt : 0,
+      });
+    }
+  });
+
+  const trialBalanceDiff = report.totalDebitSum - report.totalCreditSum;
+
+  // 6. Top-level B/S or trial balance mismatch summary
+  if (!report.isBalanced || report.balanceDiff !== 0 || trialBalanceDiff !== 0) {
+    issues.unshift({
+      id: 'bs-overall-mismatch',
+      type: 'bs_mismatch',
+      severity: 'error',
+      debitAmount: report.bsLeftTotal,
+      creditAmount: report.bsRightTotal,
+      diff: report.balanceDiff !== 0 ? report.balanceDiff : trialBalanceDiff,
+    });
+  }
+
+  const errorCount = issues.filter(i => i.severity === 'error').length;
+  const warningCount = issues.filter(i => i.severity === 'warning').length;
+
+  return {
+    isHealthy: errorCount === 0 && warningCount === 0 && report.isBalanced,
+    hasErrors: errorCount > 0 || !report.isBalanced,
+    hasWarnings: warningCount > 0,
+    issues,
+    errorCount,
+    warningCount,
+    errorEntryIds: Array.from(errorEntryIdSet),
+    warningEntryIds: Array.from(warningEntryIdSet),
+    bsLeftTotal: report.bsLeftTotal,
+    bsRightTotal: report.bsRightTotal,
+    bsDiff: report.balanceDiff,
+    totalDebitSum: report.totalDebitSum,
+    totalCreditSum: report.totalCreditSum,
+    trialBalanceDiff,
+  };
+}
+
+export interface CashflowBucket {
+  key: string;         // '01'..'12' or '2024', '2025', ...
+  label: string;       // Display label (e.g. '1', '2' or '2026')
+  revenues: number;
+  expenses: number;
+  netIncome: number;
+  cumRevenues: number;
+  cumExpenses: number;
+  cumNetIncome: number;
+  entryCount: number;
+}
+
+/**
+ * Build chronological revenue / expense / net-income buckets for charts.
+ * - Specific fiscal year -> 12 monthly buckets ('01'..'12')
+ * - 'all' fiscal years -> yearly buckets sorted ascending
+ */
+export function buildCashflowSeries(
+  allActiveEntries: JournalEntry[],
+  fiscalYear: string
+): CashflowBucket[] {
+  const buckets: { key: string; label: string; revenues: number; expenses: number; entryCount: number }[] = [];
+
+  if (fiscalYear !== 'all') {
+    for (let m = 1; m <= 12; m++) {
+      const mm = String(m).padStart(2, '0');
+      buckets.push({ key: mm, label: String(m), revenues: 0, expenses: 0, entryCount: 0 });
+    }
+    for (const e of allActiveEntries) {
+      if (!e.date || !e.date.startsWith(fiscalYear)) continue;
+      const monthIdx = Number(e.date.substring(5, 7)) - 1;
+      if (monthIdx < 0 || monthIdx > 11) continue;
+      const b = buckets[monthIdx];
+      b.entryCount += 1;
+      const dAmt = Number(e.debitAmount) || 0;
+      const cAmt = Number(e.creditAmount) || 0;
+      if (isRevenueAccount(e.creditAccount)) b.revenues += cAmt;
+      if (isRevenueAccount(e.debitAccount)) b.revenues -= dAmt;
+      if (isExpenseAccount(e.debitAccount)) b.expenses += dAmt;
+      if (isExpenseAccount(e.creditAccount)) b.expenses -= cAmt;
+    }
+  } else {
+    const map = new Map<string, { revenues: number; expenses: number; entryCount: number }>();
+    for (const e of allActiveEntries) {
+      if (!e.date || e.date.length < 4) continue;
+      const y = e.date.substring(0, 4);
+      if (!map.has(y)) map.set(y, { revenues: 0, expenses: 0, entryCount: 0 });
+      const b = map.get(y)!;
+      b.entryCount += 1;
+      const dAmt = Number(e.debitAmount) || 0;
+      const cAmt = Number(e.creditAmount) || 0;
+      if (isRevenueAccount(e.creditAccount)) b.revenues += cAmt;
+      if (isRevenueAccount(e.debitAccount)) b.revenues -= dAmt;
+      if (isExpenseAccount(e.debitAccount)) b.expenses += dAmt;
+      if (isExpenseAccount(e.creditAccount)) b.expenses -= cAmt;
+    }
+    const years = Array.from(map.keys()).sort();
+    for (const y of years) {
+      const b = map.get(y)!;
+      buckets.push({ key: y, label: y, revenues: b.revenues, expenses: b.expenses, entryCount: b.entryCount });
+    }
+  }
+
+  let cumRev = 0;
+  let cumExp = 0;
+  return buckets.map(b => {
+    const net = b.revenues - b.expenses;
+    cumRev += b.revenues;
+    cumExp += b.expenses;
+    return {
+      ...b,
+      netIncome: net,
+      cumRevenues: cumRev,
+      cumExpenses: cumExp,
+      cumNetIncome: cumRev - cumExp,
+    };
+  });
 }
 
 /**

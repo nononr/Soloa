@@ -116,12 +116,54 @@ export type AppTheme = 'greige' | 'cool-gray' | 'light' | 'muted-green' | 'dark'
 // 多言語対応（日本語 / English / 한국어 / 中文）
 export type AppLanguage = 'ja' | 'en' | 'ko' | 'zh';
 
+export type BookkeepingIssueType =
+  | 'debit_credit_mismatch'
+  | 'invalid_amount'
+  | 'unknown_account'
+  | 'same_account'
+  | 'invalid_date'
+  | 'bs_mismatch';
+
+export interface BookkeepingIssue {
+  id: string;
+  type: BookkeepingIssueType;
+  severity: 'error' | 'warning';
+  entryId?: string;
+  entryIndex?: number;
+  date?: string;
+  description?: string;
+  debitAccount?: string;
+  creditAccount?: string;
+  debitAmount?: number;
+  creditAmount?: number;
+  diff?: number;
+  invalidField?: 'debit' | 'credit' | 'both';
+}
+
+export interface BalanceDiagnostics {
+  isHealthy: boolean;
+  hasErrors: boolean;
+  hasWarnings: boolean;
+  issues: BookkeepingIssue[];
+  errorCount: number;
+  warningCount: number;
+  errorEntryIds: string[];
+  warningEntryIds: string[];
+  bsLeftTotal: number;
+  bsRightTotal: number;
+  bsDiff: number;
+  totalDebitSum: number;
+  totalCreditSum: number;
+  trialBalanceDiff: number;
+}
+
 export interface UserSettings {
   soundEnabled: boolean;
   soundVolume: number; // 0.0 - 1.0 (default: 0.28)
   vibrationEnabled: boolean;
   theme: AppTheme;
   language: AppLanguage;
+  showIncomeChart: boolean;
 }
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
@@ -130,4 +172,5 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   vibrationEnabled: true,
   theme: 'greige',
   language: 'ja',
+  showIncomeChart: true,
 };

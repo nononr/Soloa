@@ -442,6 +442,63 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             {mode === 'manual' && (
               <form onSubmit={handleManualSubmit} className="flex-1 flex flex-col min-h-0">
                 <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+                  {editingEntry && editingEntry.debitAmount !== editingEntry.creditAmount && (
+                    <div
+                      role="alert"
+                      className="rounded-xl p-3.5 border flex items-start gap-2.5 text-xs leading-relaxed"
+                      style={{
+                        backgroundColor: 'var(--app-clay-bg)',
+                        borderColor: 'var(--app-clay-border)',
+                        color: 'var(--app-clay)',
+                      }}
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="block font-bold">
+                          {lang === 'en'
+                            ? `Unbalanced entry: Debit ¥${editingEntry.debitAmount.toLocaleString()} ≠ Credit ¥${editingEntry.creditAmount.toLocaleString()} (Diff ¥${(editingEntry.debitAmount - editingEntry.creditAmount).toLocaleString()})`
+                            : lang === 'ko'
+                              ? `금액 불일치 분개: 차변 ¥${editingEntry.debitAmount.toLocaleString()} ≠ 대변 ¥${editingEntry.creditAmount.toLocaleString()} (차액 ¥${(editingEntry.debitAmount - editingEntry.creditAmount).toLocaleString()})`
+                              : lang === 'zh'
+                                ? `金额不一致分录：借方 ¥${editingEntry.debitAmount.toLocaleString()} ≠ 贷方 ¥${editingEntry.creditAmount.toLocaleString()}（差额 ¥${(editingEntry.debitAmount - editingEntry.creditAmount).toLocaleString()}）`
+                                : `貸借金額が不一致の仕訳です：借方 ¥${editingEntry.debitAmount.toLocaleString()} ≠ 貸方 ¥${editingEntry.creditAmount.toLocaleString()}（差額 ¥${(editingEntry.debitAmount - editingEntry.creditAmount).toLocaleString()}）`}
+                        </strong>
+                        <span className="opacity-90 block mt-0.5">
+                          {lang === 'en'
+                            ? 'Enter the correct unified amount below and save to resolve this imbalance.'
+                            : lang === 'ko'
+                              ? '아래에 올바른 금액을 입력하고 저장하면 차변과 대변이 일치하도록 수정됩니다.'
+                              : lang === 'zh'
+                                ? '请在下方输入正确的统一金额并保存，即可消除借贷差额。'
+                                : '下に正しい金額を入力して保存すると、借方・貸方が一致した状態へ修復されます。'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {debitAccount === creditAccount && (
+                    <div
+                      role="status"
+                      className="rounded-xl p-3 border flex items-center gap-2 text-xs font-medium"
+                      style={{
+                        backgroundColor: 'var(--app-ochre-bg)',
+                        borderColor: 'var(--app-ochre-border)',
+                        color: 'var(--app-ochre)',
+                      }}
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>
+                        {lang === 'en'
+                          ? `Debit and Credit are both "${accountName(debitAccount)}". Please verify.`
+                          : lang === 'ko'
+                            ? `차변과 대변이 모두 "${accountName(debitAccount)}"으로 동일합니다.`
+                            : lang === 'zh'
+                              ? `借方与贷方均为同一科目「${accountName(debitAccount)}」，请核对。`
+                              : `借方と貸方が同じ「${accountName(debitAccount)}」になっています。必要に応じてご確認ください。`}
+                      </span>
+                    </div>
+                  )}
+
                   {!editingEntry && (
                     <div className="space-y-2">
                       <span className="text-xs font-semibold text-[var(--app-text-muted)]">{t.qePresetsLabel}</span>

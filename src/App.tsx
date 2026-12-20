@@ -40,6 +40,7 @@ import { JournalEntry, StoredDocument, UserSettings, ACCOUNT_LIST } from './type
 import {
   buildBlueReturnBsRows,
   calculateReport,
+  diagnoseBookkeepingIssues,
   exportAllToCSV,
   exportToExcelWorkbook,
   generateYearEndClosingEntries,
@@ -58,6 +59,8 @@ import { FileReviewModal, ParsedFileEntryDraft } from './components/FileReviewMo
 import { PrintableReport } from './components/PrintableReport';
 import { LegalModal, AoShiroModal } from './components/LegalModals';
 import { KakuteiLogo } from './components/KakuteiLogo';
+import { IncomeExpenseChart } from './components/IncomeExpenseChart';
+import { BalanceErrorPanel } from './components/BalanceErrorPanel';
 import { LANGUAGE_OPTIONS, LanguageProvider, useI18n } from './i18n/translations';
 
 export default function App() {
@@ -220,13 +223,25 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     });
   }, [activeEntries, periodFilteredEntries, selectedFiscalYear, selectedMonth]);
 
-  // Reports
+  // Reports & Balance Diagnostics
   const report = React.useMemo(() => calculateReport(periodFilteredEntries), [periodFilteredEntries]);
   const bsReport = React.useMemo(() => calculateReport(bsSourceEntries), [bsSourceEntries]);
+  const balanceDiagnostics = React.useMemo(
+    () => diagnoseBookkeepingIssues(bsSourceEntries, bsReport),
+    [bsSourceEntries, bsReport]
+  );
+  const errorEntryIdSet = React.useMemo(
+    () => new Set(balanceDiagnostics.errorEntryIds),
+    [balanceDiagnostics.errorEntryIds]
+  );
   const { leftItems: bsLeftItems, rightItems: bsRightItems } = React.useMemo(
     () => buildBlueReturnBsRows(bsReport),
     [bsReport]
   );
+
+  const setShowIncomeChart = (show: boolean) => {
+    setUserSettings((prev) => ({ ...prev, showIncomeChart: show }));
+  };
 
   // Toast & Modals
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(null);
@@ -921,17 +936,27 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     reader.onload = (event) => {
       try {
         const parsed = JSON.parse(String(event.target?.result || ''));
-        if (
-          Array.isArray(parsed) &&
-          parsed.every(
-            (item) =>
-              typeof item.date === 'string' &&
-              typeof item.debitAccount === 'string' &&
-              typeof item.creditAccount === 'string' &&
-              Number(item.debitAmount) > 0 &&
-              Number(item.debitAmount) === Number(item.creditAmount ?? item.debitAmount)
-          )
-        ) {
+        if (!Array.isArray(parsed)) {
+          showToast(t.toastJsonInvalid, 'error');
+          return;
+        }
+
+        const errorDetails: string[] = [];
+        parsed.forEach((item, idx) => {
+          const rowNo = idx + 1;
+          const dAmt = Number(item?.debitAmount);
+          const cAmt = Number(item?.creditAmount ?? item?.debitAmount);
+          const label = [item?.date, item?.description].filter(Boolean).join(' / ') || `#${rowNo}`;
+          if (typeof item?.date !== 'string' || typeof item?.debitAccount !== 'string' || typeof item?.creditAccount !== 'string') {
+            errorDetails.push(`#${rowNo} (${label})`);
+          } else if (!Number.isFinite(dAmt) || !Number.isFinite(cAmt) || dAmt <= 0 || cAmt <= 0) {
+            errorDetails.push(`#${rowNo} (${label}: ¥${dAmt || 0})`);
+          } else if (dAmt !== cAmt) {
+            errorDetails.push(`#${rowNo} (${label}: ¥${dAmt.toLocaleString()} ≠ ¥${cAmt.toLocaleString()})`);
+          }
+        });
+
+        if (errorDetails.length === 0) {
           const normalized: JournalEntry[] = parsed.map((item, idx) => ({
             ...item,
             id: item.id || `import-${Date.now()}-${idx}`,
@@ -945,7 +970,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             setActiveTab('journal');
           }
         } else {
-          showToast(t.toastJsonInvalid, 'error');
+          const preview = errorDetails.slice(0, 2).join(', ');
+          const extra = errorDetails.length > 2 ? ` (+${errorDetails.length - 2})` : '';
+          showToast(`${t.toastJsonInvalid} [${preview}${extra}]`, 'error');
         }
       } catch {
         showToast(t.toastJsonParseErr, 'error');
@@ -1109,11 +1136,21 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   const renderMobileJournalCard = (entry: JournalEntry) => {
     const visual = getEntryVisualKind(entry);
     const primaryBadge = getAccountBadgeTheme(visual.primaryAccount);
+    const hasMismatch = entry.debitAmount !== entry.creditAmount;
+    const hasEntryError = hasMismatch || errorEntryIdSet.has(entry.id);
 
     return (
       <div
         key={entry.id}
         className="app-card rounded-2xl p-4 sm:p-5 flex flex-col gap-3 transition-colors"
+        style={
+          hasEntryError
+            ? {
+                borderColor: 'var(--app-clay-border)',
+                backgroundColor: 'var(--app-clay-bg)',
+              }
+            : undefined
+        }
       >
         {/* Row 1: Account Badge (High Priority) + Amount (Hero Priority) */}
         <div className="flex items-start justify-between gap-3">
@@ -1141,11 +1178,26 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 AI
               </span>
             )}
+            {hasEntryError && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border"
+                style={{
+                  color: 'var(--app-clay)',
+                  backgroundColor: 'var(--app-surface)',
+                  borderColor: 'var(--app-clay-border)',
+                }}
+              >
+                <AlertTriangle className="w-3 h-3" />
+                {hasMismatch
+                  ? `¥${entry.debitAmount.toLocaleString()} ≠ ¥${entry.creditAmount.toLocaleString()}`
+                  : 'Error'}
+              </span>
+            )}
           </div>
 
           <span
             className="font-mono tabular-nums text-xl font-bold tracking-tight whitespace-nowrap shrink-0"
-            style={{ color: visual.amountColor }}
+            style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
           >
             {visual.sign}¥{entry.debitAmount.toLocaleString()}
           </span>
@@ -1198,9 +1250,15 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     const debitBadge = getAccountBadgeTheme(entry.debitAccount);
     const creditBadge = getAccountBadgeTheme(entry.creditAccount);
     const visual = getEntryVisualKind(entry);
+    const hasMismatch = entry.debitAmount !== entry.creditAmount;
+    const hasEntryError = hasMismatch || errorEntryIdSet.has(entry.id);
 
     return (
-      <tr key={entry.id} className="hover:bg-[var(--app-surface-subtle)] transition-colors">
+      <tr
+        key={entry.id}
+        className="hover:bg-[var(--app-surface-subtle)] transition-colors"
+        style={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
+      >
         <td className="py-4 px-4 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
           {entry.date}
         </td>
@@ -1224,12 +1282,23 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           </span>
         </td>
         <td className="py-4 px-3 text-right whitespace-nowrap">
-          <span
-            className="font-mono tabular-nums text-[15px] font-bold"
-            style={{ color: visual.amountColor }}
-          >
-            {visual.sign}¥{entry.debitAmount.toLocaleString()}
-          </span>
+          <div className="flex flex-col items-end">
+            <span
+              className="font-mono tabular-nums text-[15px] font-bold"
+              style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
+            >
+              {visual.sign}¥{entry.debitAmount.toLocaleString()}
+            </span>
+            {hasMismatch && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums font-bold mt-0.5"
+                style={{ color: 'var(--app-clay)' }}
+              >
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+                <span>≠ ¥{entry.creditAmount.toLocaleString()}</span>
+              </span>
+            )}
+          </div>
         </td>
         <td className="py-4 px-4 max-w-xs">
           <div className="flex flex-col gap-0.5">
@@ -1242,6 +1311,17 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 >
                   <Sparkles className="w-2.5 h-2.5" />
                   AI
+                </span>
+              )}
+              {hasEntryError && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border"
+                  style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)', borderColor: 'var(--app-clay-border)' }}
+                >
+                  <AlertTriangle className="w-2.5 h-2.5" />
+                  {hasMismatch
+                    ? `${t.thDebit} ≠ ${t.thCredit}`
+                    : 'Error'}
                 </span>
               )}
             </div>
@@ -1642,6 +1722,13 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
             </div>
           </motion.section>
 
+          {/* --- PINPOINTED BALANCE MISMATCH & ERROR DIAGNOSTICS PANEL (Only shown if errors/warnings exist) --- */}
+          <BalanceErrorPanel
+            diagnostics={balanceDiagnostics}
+            entries={bsSourceEntries}
+            onEditEntry={(entry) => openQuickSheet('manual', entry)}
+          />
+
           {/* --- DESKTOP SEGMENTED NAVIGATION（4項目を均等幅でフルワイド配置・記帳は「＋記帳する」へ一本化） --- */}
           <nav
             role="tablist"
@@ -1705,6 +1792,19 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 transition={{ duration: 0.22 }}
                 className="flex flex-col gap-5"
               >
+                {/* Toggleable Income & Expense Cashflow Chart */}
+                <AnimatePresence initial={false}>
+                  {userSettings.showIncomeChart && (
+                    <IncomeExpenseChart
+                      entries={activeEntries}
+                      selectedFiscalYear={selectedFiscalYear}
+                      selectedMonth={selectedMonth}
+                      onSelectMonth={(monthKey) => setSelectedMonth(monthKey)}
+                      onHide={() => setShowIncomeChart(false)}
+                    />
+                  )}
+                </AnimatePresence>
+
                 {/* Clean Search Bar + Collapsible Filter Drawer */}
                 <div className="app-card rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
                   <div className="flex items-center gap-2.5">
@@ -1846,6 +1946,27 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     {t.countUnit ? ` ${t.countUnit}` : ''}
                   </div>
                   <div className="flex items-center gap-3">
+                    {!userSettings.showIncomeChart && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playFeedback('tap');
+                          setShowIncomeChart(true);
+                        }}
+                        className="min-h-[32px] px-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                        <span>
+                          {lang === 'en'
+                            ? 'Show Chart'
+                            : lang === 'ko'
+                              ? '그래프 표시'
+                              : lang === 'zh'
+                                ? '显示收支图'
+                                : '収支グラフを表示'}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
@@ -2099,6 +2220,39 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     </div>
                   </div>
                 </div>
+
+                {/* Toggleable Income & Expense Cashflow Chart */}
+                {userSettings.showIncomeChart ? (
+                  <IncomeExpenseChart
+                    entries={activeEntries}
+                    selectedFiscalYear={selectedFiscalYear}
+                    selectedMonth={selectedMonth}
+                    onSelectMonth={(monthKey) => setSelectedMonth(monthKey)}
+                    onHide={() => setShowIncomeChart(false)}
+                  />
+                ) : (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playFeedback('tap');
+                        setShowIncomeChart(true);
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] inline-flex items-center gap-1.5 tap-scale cursor-pointer"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                      <span>
+                        {lang === 'en'
+                          ? 'Show Cashflow Chart'
+                          : lang === 'ko'
+                            ? '수지 그래프 표시'
+                            : lang === 'zh'
+                              ? '显示收支图表'
+                              : '収支グラフを表示'}
+                      </span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Top 5 Expenses Chart */}
                 <div className="app-card rounded-2xl p-6">
@@ -2407,6 +2561,15 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             : t.balanceCheckNg(bsReport.balanceDiff.toLocaleString())}
                         </span>
                       </div>
+
+                      {balanceDiagnostics.hasErrors && (
+                        <BalanceErrorPanel
+                          diagnostics={balanceDiagnostics}
+                          entries={bsSourceEntries}
+                          onEditEntry={(entry) => openQuickSheet('manual', entry)}
+                          compact
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
