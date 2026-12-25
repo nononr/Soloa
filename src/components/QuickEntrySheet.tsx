@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ACCOUNT_LIST, JournalEntry } from '../types';
 import { playFeedback } from '../utils/soundEngine';
+import { apiUrl } from '../utils/api';
 import { useI18n } from '../i18n/translations';
 
 export type QuickEntryMode = 'manual' | 'ai' | 'file';
@@ -245,7 +246,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     playFeedback('tap');
 
     try {
-      const res = await fetch('/api/suggest-journal', {
+      const res = await fetch(apiUrl('/api/suggest-journal'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

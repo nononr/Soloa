@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "fs";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -7,29 +8,98 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const app = express();
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.set("trust proxy", 1);
+
+// CORS middleware supporting Capacitor/Android origins and configured web origins
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  "capacitor://localhost",
+  "https://localhost",
+  "http://localhost",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+]);
+const EXTRA_ALLOWED_ORIGINS = new Set(
+  (process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && (DEFAULT_ALLOWED_ORIGINS.has(origin) || EXTRA_ALLOWED_ORIGINS.has(origin))) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+  }
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+  next();
+});
+
+app.use(express.json({ limit: "12mb" }));
+app.use(express.urlencoded({ limit: "12mb", extended: true }));
+
+function getConfiguredApiKey(): string {
+  const rawKey = process.env.KAKUTEI_GEMINI_API_KEY || process.env.GEMINI_API_KEY || "";
+  const key = rawKey.trim().replace(/^["']|["']$/g, "");
+  if (!key || key === "MY_GEMINI_API_KEY") return "";
+  return key;
+}
 
 // Initialize Gemini SDK lazily within route to prevent start-up crashes if API key is not ready.
 let aiClient: GoogleGenAI | null = null;
 
 function getAiClient(): GoogleGenAI {
   if (!aiClient) {
-    const rawKey = process.env.KAKUTEI_GEMINI_API_KEY || process.env.GEMINI_API_KEY || "";
-    const key = rawKey.trim().replace(/^["']|["']$/g, "");
-    if (!key || key === "MY_GEMINI_API_KEY") {
-      throw new Error("GEMINI_API_KEY is not configured or is the default template placeholder. Please set it in Settings > Secrets.");
+    const key = getConfiguredApiKey();
+    if (!key) {
+      throw new Error("GEMINI_API_KEY is not configured. Please set KAKUTEI_GEMINI_API_KEY or GEMINI_API_KEY.");
     }
-    aiClient = new GoogleGenAI({
-      apiKey: key,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        }
-      }
-    });
+    aiClient = new GoogleGenAI({ apiKey: key });
   }
   return aiClient;
+}
+
+// Lightweight health check endpoint for Cloud Run / hosting probes
+app.get("/api/health", (_req, res) => {
+  res.status(200).json({
+    ok: true,
+    service: "kakutei-api",
+    aiConfigured: Boolean(getConfiguredApiKey()),
+  });
+});
+
+// Per-IP rate limiter for AI endpoints to protect quota and prevent abuse
+const aiRateLimitMap = new Map<string, number[]>();
+const AI_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const AI_RATE_LIMIT_MAX = Math.max(5, Number(process.env.AI_RATE_LIMIT_MAX) || 30);
+
+function getClientIp(req: express.Request): string {
+  return String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+}
+
+function checkAiRateLimit(req: express.Request, res: express.Response, lang: SupportedLanguage): boolean {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const recent = (aiRateLimitMap.get(ip) || []).filter((ts) => now - ts < AI_RATE_LIMIT_WINDOW_MS);
+  if (recent.length >= AI_RATE_LIMIT_MAX) {
+    const errorMsg =
+      lang === "en"
+        ? "Too many AI requests right now. Please wait a few minutes and try again."
+        : lang === "ko"
+          ? "AI 요청이 짧은 시간에 집중되었습니다. 잠시 후 다시 시도해 주세요."
+          : lang === "zh"
+            ? "短时间内 AI 请求过多，请稍后再试。"
+            : "AI機能の利用が短時間に集中しています。しばらく時間をおいてから再度お試しください。";
+    res.status(429).json({ success: false, error: errorMsg });
+    return false;
+  }
+  recent.push(now);
+  aiRateLimitMap.set(ip, recent);
+  return true;
 }
 
 // Accounts lists for reference
@@ -300,6 +370,7 @@ app.post("/api/suggest-journal", async (req, res) => {
 
   const todayStr = currentDate || new Date().toISOString().split('T')[0];
   const lang = normalizeLanguage(language);
+  if (!checkAiRateLimit(req, res, lang)) return;
 
   try {
     const ai = getAiClient();
@@ -360,6 +431,7 @@ app.post("/api/parse-file-journal", async (req, res) => {
 
   const todayStr = currentDate || new Date().toISOString().split('T')[0];
   const lang = normalizeLanguage(language);
+  if (!checkAiRateLimit(req, res, lang)) return;
 
   try {
     const ai = getAiClient();
@@ -442,7 +514,7 @@ const contactRateLimitMap = new Map<string, number[]>();
 const ALLOWED_CONTACT_CATEGORIES = new Set(["bug", "request", "other"]);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-app.post("/api/contact", (req, res) => {
+app.post("/api/contact", async (req, res) => {
   const { name, email, category, message, website } = req.body || {};
 
   // スパム対策: ハニーポットフィールドが入力されていた場合はボット判定として静かに受付扱いにして破棄
@@ -454,7 +526,7 @@ app.post("/api/contact", (req, res) => {
   }
 
   // シンプルなレート制限（同一IPから10分間に最大5件）
-  const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+  const clientIp = getClientIp(req);
   const now = Date.now();
   const windowMs = 10 * 60 * 1000;
   const recentTimestamps = (contactRateLimitMap.get(clientIp) || []).filter((t) => now - t < windowMs);
@@ -502,12 +574,73 @@ app.post("/api/contact", (req, res) => {
   contactRateLimitMap.set(clientIp, recentTimestamps);
 
   const referenceId = `INQ-${Date.now().toString(36).toUpperCase()}`;
-  console.info("[Contact Submission Received]", {
+  const receivedAt = new Date().toISOString();
+  const inquiryRecord = {
+    referenceId,
+    name: trimmedName,
+    email: trimmedEmail,
+    category: trimmedCategory,
+    message: trimmedMessage,
+    receivedAt,
+  };
+
+  // 1) Persist inquiry to durable local JSONL log so submissions are never silently lost
+  try {
+    const logPath = process.env.CONTACT_LOG_PATH || path.join(process.cwd(), ".data", "inquiries.jsonl");
+    await fs.promises.mkdir(path.dirname(logPath), { recursive: true });
+    await fs.promises.appendFile(logPath, `${JSON.stringify(inquiryRecord)}\n`, "utf8");
+  } catch (persistErr) {
+    console.error("[Contact Persistence Error]", persistErr);
+  }
+
+  // 2) Optional webhook forwarding (e.g. Slack / Discord / Zapier / Make)
+  const webhookUrl = (process.env.CONTACT_WEBHOOK_URL || "").trim();
+  if (webhookUrl) {
+    try {
+      await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: `[KAKUTEI お問い合わせ ${referenceId}] (${trimmedCategory}) ${trimmedName || "匿名"} <${trimmedEmail}>\n${trimmedMessage}`,
+          ...inquiryRecord,
+        }),
+      });
+    } catch (webhookErr) {
+      console.error("[Contact Webhook Error]", webhookErr);
+    }
+  }
+
+  // 3) Optional email forwarding via Resend API when configured
+  const resendApiKey = (process.env.RESEND_API_KEY || "").trim();
+  const contactToEmail = (process.env.CONTACT_TO_EMAIL || "").trim();
+  const contactFromEmail = (process.env.CONTACT_FROM_EMAIL || "KAKUTEI Support <onboarding@resend.dev>").trim();
+  if (resendApiKey && contactToEmail) {
+    try {
+      await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${resendApiKey}`,
+        },
+        body: JSON.stringify({
+          from: contactFromEmail,
+          to: [contactToEmail],
+          reply_to: trimmedEmail,
+          subject: `[KAKUTEI ${referenceId}] お問い合わせ (${trimmedCategory})`,
+          text: `受付番号: ${referenceId}\n受信日時: ${receivedAt}\nお名前: ${trimmedName || "未入力"}\nメール: ${trimmedEmail}\n種類: ${trimmedCategory}\n\n${trimmedMessage}`,
+        }),
+      });
+    } catch (mailErr) {
+      console.error("[Contact Email Forward Error]", mailErr);
+    }
+  }
+
+  console.info("[Contact Submission Saved]", {
     referenceId,
     category: trimmedCategory,
     hasName: Boolean(trimmedName),
     messageLength: trimmedMessage.length,
-    receivedAt: new Date().toISOString(),
+    receivedAt,
   });
 
   return res.status(200).json({
@@ -533,7 +666,7 @@ async function start() {
     });
   }
 
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running at http://localhost:${PORT}`);
   });

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Send, CheckCircle, AlertCircle, RefreshCw, Mail } from 'lucide-react';
 import { playFeedback } from '../utils/soundEngine';
+import { apiUrl, SUPPORT_EMAIL } from '../utils/api';
 import { useI18n } from '../i18n/translations';
 
 interface ContactSheetProps {
@@ -110,7 +111,7 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
     playFeedback('tap');
 
     try {
-      const res = await fetch('/api/contact', {
+      const res = await fetch(apiUrl('/api/contact'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -337,7 +338,7 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
               </div>
 
               <div className="shrink-0 border-t border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3 pb-safe">
-                <div className="max-w-2xl mx-auto">
+                <div className="max-w-2xl mx-auto space-y-2">
                   <button
                     type="submit"
                     disabled={isSubmitting}
@@ -355,6 +356,15 @@ export const ContactSheet: React.FC<ContactSheetProps> = ({ isOpen, onClose }) =
                       </>
                     )}
                   </button>
+                  {SUPPORT_EMAIL && (
+                    <a
+                      href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('KAKUTEI お問い合わせ')}`}
+                      className="w-full min-h-[36px] text-xs font-medium text-[var(--app-text-muted)] hover:text-[var(--app-text)] flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>{SUPPORT_EMAIL}</span>
+                    </a>
+                  )}
                 </div>
               </div>
             </form>
