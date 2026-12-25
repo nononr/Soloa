@@ -15,7 +15,8 @@ let aiClient: GoogleGenAI | null = null;
 
 function getAiClient(): GoogleGenAI {
   if (!aiClient) {
-    const key = process.env.GEMINI_API_KEY;
+    const rawKey = process.env.KAKUTEI_GEMINI_API_KEY || process.env.GEMINI_API_KEY || "";
+    const key = rawKey.trim().replace(/^["']|["']$/g, "");
     if (!key || key === "MY_GEMINI_API_KEY") {
       throw new Error("GEMINI_API_KEY is not configured or is the default template placeholder. Please set it in Settings > Secrets.");
     }
@@ -265,7 +266,7 @@ function fallbackParseFileJournal(fileName: string, textData: string | undefined
 
 // Helper to call Gemini with resilient model fallback
 async function callGeminiWithFallback(ai: GoogleGenAI, contents: any, systemInstruction: string, responseSchema: any) {
-  const modelsToTry = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+  const modelsToTry = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-helium", "gemini-3.1-flash-lite"];
   let lastError: any = null;
 
   for (const model of modelsToTry) {
