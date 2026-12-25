@@ -175,13 +175,13 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
         hi = Math.max(hi, b.revenues, b.expenses, b.netIncome);
         lo = Math.min(lo, b.revenues, b.expenses, b.netIncome, 0);
       } else {
-        hi = Math.max(hi, b.cumRevenues, b.cumExpenses, b.cumNetIncome);
-        lo = Math.min(lo, b.cumRevenues, b.cumExpenses, b.cumNetIncome, 0);
+        hi = Math.max(hi, b.cumNetIncome, 0);
+        lo = Math.min(lo, b.cumNetIncome, 0);
       }
     }
     if (hi === 0 && lo === 0) hi = 100_000;
-    const paddedHi = hi > 0 ? Math.ceil((hi * 1.12) / 10_000) * 10_000 : 0;
-    const paddedLo = lo < 0 ? -Math.ceil((Math.abs(lo) * 1.15) / 10_000) * 10_000 : 0;
+    const paddedHi = hi > 0 ? Math.ceil((hi * 1.16) / 10_000) * 10_000 : 0;
+    const paddedLo = lo < 0 ? -Math.ceil((Math.abs(lo) * 1.18) / 10_000) * 10_000 : 0;
     const span = Math.max(paddedHi - paddedLo, 1);
     const zY = padT + (paddedHi / span) * plotH;
     const ticks: number[] = [];
@@ -201,15 +201,29 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
   const slotW = plotW / count;
   const xCenter = (idx: number) => padL + slotW * idx + slotW / 2;
 
+  // Latest index with actual recorded revenue or expense (for clean projection styling in cumulative mode)
+  const lastActiveIdx = useMemo(() => {
+    for (let i = series.length - 1; i >= 0; i--) {
+      if (series[i].revenues !== 0 || series[i].expenses !== 0) return i;
+    }
+    return Math.max(0, series.length - 1);
+  }, [series]);
+
   const buildPolyline = (getter: (b: CashflowBucket) => number) =>
     series.map((b, i) => `${xCenter(i).toFixed(1)},${toY(getter(b)).toFixed(1)}`).join(' ');
 
-  const buildAreaPath = (getter: (b: CashflowBucket) => number) => {
-    if (series.length === 0) return '';
-    const pts = series.map((b, i) => `${xCenter(i).toFixed(1)},${toY(getter(b)).toFixed(1)}`);
-    const firstX = xCenter(0).toFixed(1);
-    const lastX = xCenter(series.length - 1).toFixed(1);
-    return `M ${firstX},${zeroY.toFixed(1)} L ${pts.join(' L ')} L ${lastX},${zeroY.toFixed(1)} Z`;
+  // Smooth monotone-like cubic Bezier path for modern fintech area chart
+  const buildSmoothPath = (pts: { x: number; y: number }[]) => {
+    if (pts.length === 0) return '';
+    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const midX = ((p0.x + p1.x) / 2).toFixed(1);
+      d += ` C ${midX},${p0.y.toFixed(1)} ${midX},${p1.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
+    }
+    return d;
   };
 
   const formatBucketTitle = (b: CashflowBucket) => {
@@ -227,6 +241,47 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
     }
     return b.label;
   };
+
+  const cumSummary = useMemo(() => {
+    if (!focusedBucket) return null;
+    const rev = Math.max(0, focusedBucket.cumRevenues);
+    const exp = Math.max(0, focusedBucket.cumExpenses);
+    const net = focusedBucket.cumNetIncome;
+    const base = Math.max(rev, exp, Math.abs(net), 1);
+    const revPct = Math.round((rev / base) * 100);
+    const expPct = Math.round((exp / base) * 100);
+    const netPct = Math.round((Math.abs(net) / base) * 100);
+    const marginRate = rev > 0 ? ((net / rev) * 100).toFixed(1) : null;
+    const expenseRate = rev > 0 ? ((exp / rev) * 100).toFixed(1) : null;
+    return { rev, exp, net, revPct, expPct, netPct, marginRate, expenseRate };
+  }, [focusedBucket]);
+
+  const cumulativeCurveLabel =
+    lang === 'en'
+      ? 'Cumulative Net Trend'
+      : lang === 'ko'
+        ? '누적 순이익 추이'
+        : lang === 'zh'
+          ? '累计利润趋势'
+          : '累計収支の推移';
+
+  const profitMarginLabel =
+    lang === 'en'
+      ? 'Margin'
+      : lang === 'ko'
+        ? '이익률'
+        : lang === 'zh'
+          ? '利润率'
+          : '利益率';
+
+  const expenseRatioLabel =
+    lang === 'en'
+      ? 'Exp. Ratio'
+      : lang === 'ko'
+        ? '경비율'
+        : lang === 'zh'
+          ? '费用率'
+          : '経費率';
 
   return (
     <motion.section
@@ -314,94 +369,83 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
         </div>
       ) : (
         <>
-          {/* Active Bucket Inspection Strip (compact single/two-row strip without awkward wrapping) */}
-          {focusedBucket && (
-            <div className="rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
-              <div className="flex items-center gap-1.5 font-bold text-[var(--app-text)] whitespace-nowrap">
-                <Calendar className="w-3 h-3 text-[var(--app-text-muted)]" />
-                <span className="font-mono tabular-nums">{formatBucketTitle(focusedBucket)}</span>
-                {selectedFiscalYear !== 'all' && selectedMonth === focusedBucket.key && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[var(--app-accent)] text-[var(--app-accent-text)]">
-                    {copy.selectedMonthTag}
-                  </span>
-                )}
-              </div>
+          {/* BAR MODE: Compact Inspection Strip + Paired Bar Chart */}
+          {chartMode === 'bar' && (
+            <>
+              {focusedBucket && (
+                <div className="rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+                  <div className="flex items-center gap-1.5 font-bold text-[var(--app-text)] whitespace-nowrap">
+                    <Calendar className="w-3 h-3 text-[var(--app-text-muted)]" />
+                    <span className="font-mono tabular-nums">{formatBucketTitle(focusedBucket)}</span>
+                    {selectedFiscalYear !== 'all' && selectedMonth === focusedBucket.key && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[var(--app-accent)] text-[var(--app-accent-text)]">
+                        {copy.selectedMonthTag}
+                      </span>
+                    )}
+                  </div>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
-                <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-sage)' }} />
-                  <span>{copy.legendRevenue}</span>
-                  <strong className="text-[var(--app-text)]">
-                    ¥{(chartMode === 'bar' ? focusedBucket.revenues : focusedBucket.cumRevenues).toLocaleString()}
-                  </strong>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-clay)' }} />
-                  <span>{copy.legendExpense}</span>
-                  <strong className="text-[var(--app-text)]">
-                    ¥{(chartMode === 'bar' ? focusedBucket.expenses : focusedBucket.cumExpenses).toLocaleString()}
-                  </strong>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-accent)' }} />
-                  <span>{copy.netBalanceLabel}</span>
-                  <strong
-                    style={{
-                      color:
-                        (chartMode === 'bar' ? focusedBucket.netIncome : focusedBucket.cumNetIncome) >= 0
-                          ? 'var(--app-sage)'
-                          : 'var(--app-clay)',
-                    }}
-                  >
-                    {(chartMode === 'bar' ? focusedBucket.netIncome : focusedBucket.cumNetIncome) >= 0 ? '+' : ''}
-                    ¥{(chartMode === 'bar' ? focusedBucket.netIncome : focusedBucket.cumNetIncome).toLocaleString()}
-                  </strong>
-                </span>
-              </div>
-            </div>
-          )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-sage)' }} />
+                      <span>{copy.legendRevenue}</span>
+                      <strong className="text-[var(--app-text)]">¥{focusedBucket.revenues.toLocaleString()}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-clay)' }} />
+                      <span>{copy.legendExpense}</span>
+                      <strong className="text-[var(--app-text)]">¥{focusedBucket.expenses.toLocaleString()}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[var(--app-text-secondary)] whitespace-nowrap">
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--app-accent)' }} />
+                      <span>{copy.netBalanceLabel}</span>
+                      <strong
+                        style={{
+                          color: focusedBucket.netIncome >= 0 ? 'var(--app-sage)' : 'var(--app-clay)',
+                        }}
+                      >
+                        {focusedBucket.netIncome >= 0 ? '+' : ''}¥{focusedBucket.netIncome.toLocaleString()}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
 
-          {/* Responsive SVG Chart */}
-          <div className="w-full overflow-x-auto no-scrollbar">
-            <svg
-              viewBox={`0 0 ${W} ${H}`}
-              className="w-full min-w-[320px] h-auto select-none"
-              role="img"
-              aria-label={selectedFiscalYear === 'all' ? copy.titleYearly : copy.titleMonthly(selectedFiscalYear)}
-              onMouseLeave={() => setHoveredKey(null)}
-            >
-              {/* Horizontal Gridlines & Y-Axis Ticks */}
-              {yTicks.map((val, idx) => {
-                const y = toY(val);
-                const isZero = Math.abs(val) < 0.01;
-                return (
-                  <g key={idx}>
-                    <line
-                      x1={padL}
-                      x2={W - padR}
-                      y1={y}
-                      y2={y}
-                      stroke={isZero ? 'var(--app-border-strong)' : 'var(--app-border)'}
-                      strokeWidth={isZero ? 1.2 : 0.8}
-                      strokeDasharray={isZero ? undefined : '3 3'}
-                    />
-                    <text
-                      x={padL - 8}
-                      y={y + 3.5}
-                      textAnchor="end"
-                      fill="var(--app-text-muted)"
-                      fontSize="10"
-                      fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-                    >
-                      {formatCompactYen(Math.round(val), lang)}
-                    </text>
-                  </g>
-                );
-              })}
+              <div className="w-full overflow-x-auto no-scrollbar">
+                <svg
+                  viewBox={`0 0 ${W} ${H}`}
+                  className="w-full min-w-[320px] h-auto select-none"
+                  role="img"
+                  aria-label={selectedFiscalYear === 'all' ? copy.titleYearly : copy.titleMonthly(selectedFiscalYear)}
+                  onMouseLeave={() => setHoveredKey(null)}
+                >
+                  {yTicks.map((val, idx) => {
+                    const y = toY(val);
+                    const isZero = Math.abs(val) < 0.01;
+                    return (
+                      <g key={idx}>
+                        <line
+                          x1={padL}
+                          x2={W - padR}
+                          y1={y}
+                          y2={y}
+                          stroke={isZero ? 'var(--app-border-strong)' : 'var(--app-border)'}
+                          strokeWidth={isZero ? 1.2 : 0.8}
+                          strokeDasharray={isZero ? undefined : '3 3'}
+                        />
+                        <text
+                          x={padL - 8}
+                          y={y + 3.5}
+                          textAnchor="end"
+                          fill="var(--app-text-muted)"
+                          fontSize="10"
+                          style={{ fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {formatCompactYen(Math.round(val), lang)}
+                        </text>
+                      </g>
+                    );
+                  })}
 
-              {/* BAR MODE: Paired Revenue & Expense Bars + Net Profit Line */}
-              {chartMode === 'bar' && (
-                <>
                   {series.map((b, i) => {
                     const cx = xCenter(i);
                     const barW = Math.min(18, Math.max(7, slotW * 0.28));
@@ -426,7 +470,6 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                           }
                         }}
                       >
-                        {/* Hover/Selected Column Backdrop */}
                         <rect
                           x={padL + slotW * i + 2}
                           y={padT}
@@ -436,8 +479,6 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                           fill={isSelectedMonth || isFocused ? 'var(--app-surface-muted)' : 'transparent'}
                           opacity={isSelectedMonth ? 0.9 : isFocused ? 0.65 : 0}
                         />
-
-                        {/* Revenue Bar */}
                         {revH > 0 && (
                           <rect
                             x={cx - barW - gap / 2}
@@ -449,8 +490,6 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                             opacity={isFocused || isSelectedMonth ? 1 : 0.85}
                           />
                         )}
-
-                        {/* Expense Bar */}
                         {expH > 0 && (
                           <rect
                             x={cx + gap / 2}
@@ -462,8 +501,6 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                             opacity={isFocused || isSelectedMonth ? 1 : 0.85}
                           />
                         )}
-
-                        {/* X-axis label */}
                         <text
                           x={cx}
                           y={H - 8}
@@ -471,7 +508,7 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                           fill={isSelectedMonth || isFocused ? 'var(--app-text)' : 'var(--app-text-muted)'}
                           fontSize="11"
                           fontWeight={isSelectedMonth || isFocused ? 700 : 500}
-                          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                          style={{ fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' }}
                         >
                           {formatAxisLabel(b)}
                         </text>
@@ -479,7 +516,6 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                     );
                   })}
 
-                  {/* Net Income Trend Line */}
                   {series.length > 1 && (
                     <polyline
                       fill="none"
@@ -506,147 +542,325 @@ export const IncomeExpenseChart: React.FC<IncomeExpenseChartProps> = ({
                       />
                     );
                   })}
-                </>
-              )}
+                </svg>
+              </div>
 
-              {/* CUMULATIVE MODE: Area & Smooth Lines */}
-              {chartMode === 'cumulative' && (
-                <>
-                  {/* Soft Revenue Fill */}
-                  <path d={buildAreaPath((b) => b.cumRevenues)} fill="var(--app-sage)" opacity="0.12" pointerEvents="none" />
-                  <path d={buildAreaPath((b) => b.cumExpenses)} fill="var(--app-clay)" opacity="0.10" pointerEvents="none" />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-[var(--app-text-muted)]">
+                <div className="flex items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--app-sage)' }} />
+                    <span>{copy.legendRevenue}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--app-clay)' }} />
+                    <span>{copy.legendExpense}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <span className="w-3 h-0.5 rounded-full inline-block" style={{ backgroundColor: 'var(--app-accent)' }} />
+                    <span>{copy.legendNet}</span>
+                  </span>
+                </div>
+                {selectedFiscalYear !== 'all' && onSelectMonth && (
+                  <span>{copy.tapMonthHint}</span>
+                )}
+              </div>
+            </>
+          )}
 
-                  {series.length > 1 && (
-                    <>
-                      <polyline
-                        fill="none"
-                        stroke="var(--app-sage)"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={buildPolyline((b) => b.cumRevenues)}
-                        pointerEvents="none"
-                      />
-                      <polyline
-                        fill="none"
-                        stroke="var(--app-clay)"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={buildPolyline((b) => b.cumExpenses)}
-                        pointerEvents="none"
-                      />
-                      <polyline
-                        fill="none"
-                        stroke="var(--app-accent)"
-                        strokeWidth="2.2"
-                        strokeDasharray="4 3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={buildPolyline((b) => b.cumNetIncome)}
-                        pointerEvents="none"
-                      />
-                    </>
+          {/* CUMULATIVE MODE: Clean Proportional Summary Bars + Single Smooth Net Profit Gradient Area */}
+          {chartMode === 'cumulative' && focusedBucket && cumSummary && (
+            <div className="flex flex-col gap-3">
+              {/* Proportional Cumulative Ratio Card */}
+              <div className="rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] p-3 sm:p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--app-text)] whitespace-nowrap">
+                    <Calendar className="w-3 h-3 text-[var(--app-text-muted)]" />
+                    <span className="font-mono tabular-nums">{formatBucketTitle(focusedBucket)}</span>
+                    {selectedFiscalYear !== 'all' && selectedMonth === focusedBucket.key && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[var(--app-accent)] text-[var(--app-accent-text)]">
+                        {copy.selectedMonthTag}
+                      </span>
+                    )}
+                  </div>
+                  {cumSummary.marginRate !== null && (
+                    <span
+                      className="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap font-mono tabular-nums"
+                      style={
+                        cumSummary.net >= 0
+                          ? { backgroundColor: 'var(--app-sage-bg)', color: 'var(--app-sage)' }
+                          : { backgroundColor: 'var(--app-clay-bg)', color: 'var(--app-clay)' }
+                      }
+                    >
+                      {profitMarginLabel} {cumSummary.marginRate}%
+                    </span>
                   )}
+                </div>
 
-                  {series.map((b, i) => {
-                    const cx = xCenter(i);
-                    const isFocused = focusedBucket?.key === b.key;
-                    const isSelectedMonth = selectedFiscalYear !== 'all' && selectedMonth === b.key;
-                    return (
-                      <g
-                        key={b.key}
-                        className="cursor-pointer"
-                        onMouseEnter={() => setHoveredKey(b.key)}
-                        onClick={() => {
-                          setHoveredKey(b.key);
-                          if (selectedFiscalYear !== 'all' && onSelectMonth) {
-                            playFeedback('tap');
-                            onSelectMonth(selectedMonth === b.key ? 'all' : b.key);
-                          }
-                        }}
-                      >
-                        <rect
-                          x={padL + slotW * i}
-                          y={padT}
-                          width={slotW}
-                          height={plotH}
-                          fill="transparent"
-                        />
-                        {isFocused && (
-                          <line
-                            x1={cx}
-                            x2={cx}
-                            y1={padT}
-                            y2={padT + plotH}
-                            stroke="var(--app-border-strong)"
-                            strokeWidth="1"
-                            strokeDasharray="2 2"
-                            pointerEvents="none"
-                          />
+                {/* 3 Crisp Proportional Bars (Sales / Expenses / Net Profit) */}
+                <div className="space-y-2">
+                  {/* Sales */}
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between text-[11px] gap-2">
+                      <span className="font-semibold text-[var(--app-text-secondary)] whitespace-nowrap">
+                        {copy.legendRevenue}
+                      </span>
+                      <span className="font-mono tabular-nums font-bold text-[var(--app-text)] whitespace-nowrap">
+                        ¥{cumSummary.rev.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-[var(--app-surface-muted)] overflow-hidden">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.max(cumSummary.rev > 0 ? 4 : 0, cumSummary.revPct)}%` }}
+                        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                        className="h-full rounded-full"
+                        style={{ backgroundColor: 'var(--app-sage)' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Expenses */}
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between text-[11px] gap-2">
+                      <span className="font-semibold text-[var(--app-text-secondary)] whitespace-nowrap">
+                        {copy.legendExpense}
+                        {cumSummary.expenseRate !== null && (
+                          <span className="ml-1.5 text-[10px] font-normal text-[var(--app-text-muted)] font-mono tabular-nums">
+                            ({expenseRatioLabel} {cumSummary.expenseRate}%)
+                          </span>
                         )}
-                        <circle
-                          cx={cx}
-                          cy={toY(b.cumRevenues)}
-                          r={isFocused ? 4.5 : 2.8}
-                          fill="var(--app-sage)"
-                          pointerEvents="none"
-                        />
-                        <circle
-                          cx={cx}
-                          cy={toY(b.cumExpenses)}
-                          r={isFocused ? 4.5 : 2.8}
-                          fill="var(--app-clay)"
-                          pointerEvents="none"
-                        />
-                        <circle
-                          cx={cx}
-                          cy={toY(b.cumNetIncome)}
-                          r={isFocused ? 4.5 : 2.8}
-                          fill="var(--app-surface)"
-                          stroke="var(--app-accent)"
-                          strokeWidth="2"
-                          pointerEvents="none"
+                      </span>
+                      <span className="font-mono tabular-nums font-bold text-[var(--app-text)] whitespace-nowrap">
+                        ¥{cumSummary.exp.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-[var(--app-surface-muted)] overflow-hidden">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.max(cumSummary.exp > 0 ? 4 : 0, cumSummary.expPct)}%` }}
+                        transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+                        className="h-full rounded-full"
+                        style={{ backgroundColor: 'var(--app-clay)' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Cumulative Net */}
+                  <div className="space-y-1 pt-0.5">
+                    <div className="flex items-baseline justify-between text-[11px] gap-2">
+                      <span className="font-bold text-[var(--app-text)] whitespace-nowrap">
+                        {copy.netBalanceLabel}
+                      </span>
+                      <span
+                        className="font-mono tabular-nums text-xs sm:text-[13px] font-extrabold whitespace-nowrap"
+                        style={{ color: cumSummary.net >= 0 ? 'var(--app-sage)' : 'var(--app-clay)' }}
+                      >
+                        {cumSummary.net >= 0 ? '+' : ''}¥{cumSummary.net.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-[var(--app-surface-muted)] overflow-hidden">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.max(cumSummary.net !== 0 ? 4 : 0, cumSummary.netPct)}%` }}
+                        transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                        className="h-full rounded-full"
+                        style={{ backgroundColor: cumSummary.net >= 0 ? 'var(--app-accent)' : 'var(--app-clay)' }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Single-Focus Smooth Gradient Area Curve (Cumulative Net Profit) */}
+              <div className="w-full overflow-x-auto no-scrollbar">
+                <svg
+                  viewBox={`0 0 ${W} 168`}
+                  className="w-full min-w-[320px] h-auto select-none"
+                  role="img"
+                  aria-label={cumulativeCurveLabel}
+                  onMouseLeave={() => setHoveredKey(null)}
+                >
+                  <defs>
+                    <linearGradient id="kakuteiCumAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--app-sage)" stopOpacity="0.28" />
+                      <stop offset="100%" stopColor="var(--app-sage)" stopOpacity="0.01" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Gridlines */}
+                  {yTicks.map((val, idx) => {
+                    const y = padT + ((maxVal - val) / Math.max(maxVal - minVal, 1)) * 124;
+                    const isZero = Math.abs(val) < 0.01;
+                    return (
+                      <g key={idx}>
+                        <line
+                          x1={padL}
+                          x2={W - padR}
+                          y1={y}
+                          y2={y}
+                          stroke={isZero ? 'var(--app-border-strong)' : 'var(--app-border)'}
+                          strokeWidth={isZero ? 1.1 : 0.75}
+                          strokeDasharray={isZero ? undefined : '3 3'}
                         />
                         <text
-                          x={cx}
-                          y={H - 8}
-                          textAnchor="middle"
-                          fill={isSelectedMonth || isFocused ? 'var(--app-text)' : 'var(--app-text-muted)'}
-                          fontSize="11"
-                          fontWeight={isSelectedMonth || isFocused ? 700 : 500}
-                          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                          x={padL - 8}
+                          y={y + 3.5}
+                          textAnchor="end"
+                          fill="var(--app-text-muted)"
+                          fontSize="10"
+                          style={{ fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' }}
                         >
-                          {formatAxisLabel(b)}
+                          {formatCompactYen(Math.round(val), lang)}
                         </text>
                       </g>
                     );
                   })}
-                </>
-              )}
-            </svg>
-          </div>
 
-          {/* Legend & Hint Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-[var(--app-text-muted)]">
-            <div className="flex items-center gap-4">
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--app-sage)' }} />
-                <span>{copy.legendRevenue}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--app-clay)' }} />
-                <span>{copy.legendExpense}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <span className="w-3 h-0.5 rounded-full inline-block" style={{ backgroundColor: 'var(--app-accent)' }} />
-                <span>{copy.legendNet}</span>
-              </span>
+                  {/* Scale helper mapped to compact 124px plot height */}
+                  {(() => {
+                    const span = Math.max(maxVal - minVal, 1);
+                    const cToY = (v: number) => padT + ((maxVal - v) / span) * 124;
+                    const cZeroY = cToY(0);
+                    const pts = series.map((b, i) => ({ x: xCenter(i), y: cToY(b.cumNetIncome), b }));
+                    const actPts = pts.slice(0, lastActiveIdx + 1);
+                    const futPts = pts.slice(lastActiveIdx);
+                    const actLine = buildSmoothPath(actPts);
+                    const actArea =
+                      actPts.length > 0
+                        ? `${actLine} L ${actPts[actPts.length - 1].x.toFixed(1)},${cZeroY.toFixed(1)} L ${actPts[0].x.toFixed(1)},${cZeroY.toFixed(1)} Z`
+                        : '';
+                    const futLine = futPts.length > 1 ? buildSmoothPath(futPts) : '';
+
+                    return (
+                      <>
+                        {actArea && (
+                          <path d={actArea} fill="url(#kakuteiCumAreaGrad)" pointerEvents="none" />
+                        )}
+                        {futLine && (
+                          <path
+                            d={futLine}
+                            fill="none"
+                            stroke="var(--app-border-strong)"
+                            strokeWidth="1.6"
+                            strokeDasharray="4 4"
+                            strokeLinecap="round"
+                            pointerEvents="none"
+                          />
+                        )}
+                        {actLine && (
+                          <path
+                            d={actLine}
+                            fill="none"
+                            stroke="var(--app-sage)"
+                            strokeWidth="2.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            pointerEvents="none"
+                          />
+                        )}
+
+                        {pts.map(({ x, y, b }, idx) => {
+                          const isFocused = focusedBucket.key === b.key;
+                          const isSelectedMonth = selectedFiscalYear !== 'all' && selectedMonth === b.key;
+                          const isActiveRange = idx <= lastActiveIdx;
+                          return (
+                            <g
+                              key={b.key}
+                              className="cursor-pointer"
+                              onMouseEnter={() => setHoveredKey(b.key)}
+                              onClick={() => {
+                                setHoveredKey(b.key);
+                                if (selectedFiscalYear !== 'all' && onSelectMonth) {
+                                  playFeedback('tap');
+                                  onSelectMonth(selectedMonth === b.key ? 'all' : b.key);
+                                }
+                              }}
+                            >
+                              <rect
+                                x={padL + slotW * idx}
+                                y={padT}
+                                width={slotW}
+                                height={124}
+                                fill="transparent"
+                              />
+                              {isFocused && (
+                                <>
+                                  <line
+                                    x1={x}
+                                    x2={x}
+                                    y1={padT}
+                                    y2={padT + 124}
+                                    stroke="var(--app-border-strong)"
+                                    strokeWidth="1"
+                                    strokeDasharray="2 2"
+                                    pointerEvents="none"
+                                  />
+                                  <circle
+                                    cx={x}
+                                    cy={y}
+                                    r="8"
+                                    fill="var(--app-sage)"
+                                    opacity="0.16"
+                                    pointerEvents="none"
+                                  />
+                                  <circle
+                                    cx={x}
+                                    cy={y}
+                                    r="4.2"
+                                    fill="var(--app-surface)"
+                                    stroke="var(--app-sage)"
+                                    strokeWidth="2.5"
+                                    pointerEvents="none"
+                                  />
+                                </>
+                              )}
+                              {!isFocused && idx === lastActiveIdx && (
+                                <circle
+                                  cx={x}
+                                  cy={y}
+                                  r="3.2"
+                                  fill="var(--app-sage)"
+                                  pointerEvents="none"
+                                />
+                              )}
+                              <text
+                                x={x}
+                                y={158}
+                                textAnchor="middle"
+                                fill={
+                                  isSelectedMonth || isFocused
+                                    ? 'var(--app-text)'
+                                    : isActiveRange
+                                      ? 'var(--app-text-secondary)'
+                                      : 'var(--app-text-muted)'
+                                }
+                                opacity={isActiveRange || isFocused ? 1 : 0.55}
+                                fontSize="11"
+                                fontWeight={isSelectedMonth || isFocused ? 700 : 500}
+                                style={{ fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' }}
+                              >
+                                {formatAxisLabel(b)}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
+                </svg>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--app-text-muted)]">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <span className="w-3 h-0.5 rounded-full inline-block" style={{ backgroundColor: 'var(--app-sage)' }} />
+                  <span>{cumulativeCurveLabel}</span>
+                </span>
+                {selectedFiscalYear !== 'all' && onSelectMonth && (
+                  <span>{copy.tapMonthHint}</span>
+                )}
+              </div>
             </div>
-            {selectedFiscalYear !== 'all' && onSelectMonth && (
-              <span>{copy.tapMonthHint}</span>
-            )}
-          </div>
+          )}
         </>
       )}
     </motion.section>

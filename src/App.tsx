@@ -31,8 +31,8 @@ import {
   RotateCcw,
   SlidersHorizontal,
   X,
-  Globe,
   Check,
+  CheckSquare,
   FileSpreadsheet as ExcelIcon,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -61,7 +61,8 @@ import { LegalModal, AoShiroModal } from './components/LegalModals';
 import { KakuteiLogo } from './components/KakuteiLogo';
 import { IncomeExpenseChart } from './components/IncomeExpenseChart';
 import { BalanceErrorPanel } from './components/BalanceErrorPanel';
-import { LANGUAGE_OPTIONS, LanguageProvider, useI18n } from './i18n/translations';
+import { SwipeableMobileRow } from './components/SwipeableMobileRow';
+import { LanguageProvider, useI18n } from './i18n/translations';
 
 export default function App() {
   const [userSettings, setUserSettings] = useState<UserSettings>(() => loadUserSettings());
@@ -121,8 +122,6 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showTrashSheet, setShowTrashSheet] = useState(false);
   const [showContactSheet, setShowContactSheet] = useState(false);
-  const [langMenuOpen, setLangMenuOpen] = useState(false);
-  const langMenuRef = useRef<HTMLDivElement>(null);
 
   // Quick Entry Bottom Sheet state (Plan B integration + Edit support)
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
@@ -148,10 +147,11 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     return null;
   });
 
-  // Undo toast after soft-delete or reset
+  // Undo toast after soft-delete, batch delete, or reset
   const [undoToast, setUndoToast] = useState<{
     id: string;
-    kind: 'entry' | 'doc' | 'reset';
+    kind: 'entry' | 'doc' | 'reset' | 'batch';
+    ids?: string[];
     label: string;
   } | null>(null);
 
@@ -186,6 +186,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   const [groupByMode, setGroupByMode] = useState<'none' | 'month' | 'year'>('none');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedEntryIds, setSelectedEntryIds] = useState<Set<string>>(() => new Set());
+  const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
 
   // General ledger & subsidiary books filter
   const [ledgerAccount, setLedgerAccount] = useState('普通預金');
@@ -307,29 +310,19 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   }, [t.documentTitle]);
 
   useEffect(() => {
-    if (!langMenuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
-        setLangMenuOpen(false);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLangMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleKey);
-    };
-  }, [langMenuOpen]);
-
-  useEffect(() => {
     if (!undoToast) return;
-    const duration = undoToast.kind === 'reset' ? 10000 : 5000;
+    const duration = undoToast.kind === 'reset' ? 10000 : undoToast.kind === 'batch' ? 7000 : 5000;
     const timer = setTimeout(() => setUndoToast(null), duration);
     return () => clearTimeout(timer);
   }, [undoToast]);
+
+  useEffect(() => {
+    if (activeTab !== 'journal') {
+      setSelectionMode(false);
+      setSelectedEntryIds(new Set());
+      setOpenSwipeId(null);
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     try {
@@ -661,10 +654,55 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     setToast({ message: t.toastTrashEmptied, type: 'info' });
   };
 
+  const handleBatchDeleteEntries = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const nowIso = new Date().toISOString();
+    setEntries((prev) => prev.map((e) => (idSet.has(e.id) ? { ...e, deletedAt: nowIso } : e)));
+    setSelectedEntryIds(new Set());
+    setSelectionMode(false);
+    setExpandedEntryId(null);
+    setOpenSwipeId(null);
+    playFeedback('delete');
+    const label =
+      lang === 'en'
+        ? `Moved ${ids.length} entries to Trash`
+        : lang === 'ko'
+          ? `${ids.length}건을 휴지통으로 이동했습니다`
+          : lang === 'zh'
+            ? `已将 ${ids.length} 笔移至回收站`
+            : `${ids.length}件をゴミ箱に移動しました`;
+    setUndoToast({ id: `batch-${Date.now()}`, kind: 'batch', ids, label });
+  };
+
+  const handleRestoreBatchEntries = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (!idSet.has(e.id)) return e;
+        const restored = { ...e };
+        delete restored.deletedAt;
+        return restored;
+      })
+    );
+    playFeedback('restore');
+    const msg =
+      lang === 'en'
+        ? `Restored ${ids.length} entries from Trash.`
+        : lang === 'ko'
+          ? `${ids.length}건의 분개를 복원했습니다.`
+          : lang === 'zh'
+            ? `已恢复 ${ids.length} 笔分录。`
+            : `${ids.length}件の仕訳を復元しました。`;
+    setToast({ message: msg, type: 'info' });
+  };
+
   const handleUndoDelete = () => {
     if (!undoToast) return;
     if (undoToast.kind === 'entry') handleRestoreEntry(undoToast.id);
     else if (undoToast.kind === 'doc') handleRestoreDoc(undoToast.id);
+    else if (undoToast.kind === 'batch' && undoToast.ids) handleRestoreBatchEntries(undoToast.ids);
     else if (undoToast.kind === 'reset') handleRestoreFromResetBackup();
     setUndoToast(null);
   };
@@ -1245,7 +1283,54 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
   const toggleEntryExpanded = (id: string) => {
     playFeedback('tap');
+    setOpenSwipeId(null);
     setExpandedEntryId((prev) => (prev === id ? null : id));
+  };
+
+  const toggleSelectionMode = () => {
+    playFeedback('tap');
+    setSelectionMode((prev) => {
+      const next = !prev;
+      setSelectedEntryIds(new Set());
+      setExpandedEntryId(null);
+      setOpenSwipeId(null);
+      return next;
+    });
+  };
+
+  const toggleEntrySelection = (id: string) => {
+    playFeedback('tap');
+    setSelectedEntryIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const enterSelectionWithEntry = (id: string) => {
+    playFeedback('tap');
+    setSelectionMode(true);
+    setExpandedEntryId(null);
+    setOpenSwipeId(null);
+    setSelectedEntryIds(new Set([id]));
+  };
+
+  const filteredEntryIds = React.useMemo(() => filteredEntries.map((e) => e.id), [filteredEntries]);
+  const selectedInFilterCount = React.useMemo(
+    () => filteredEntryIds.filter((id) => selectedEntryIds.has(id)).length,
+    [filteredEntryIds, selectedEntryIds]
+  );
+  const isAllFilteredSelected =
+    filteredEntryIds.length > 0 && selectedInFilterCount === filteredEntryIds.length;
+
+  const toggleSelectAllFiltered = () => {
+    playFeedback('tap');
+    if (isAllFilteredSelected) {
+      setSelectedEntryIds(new Set());
+    } else {
+      setSelectedEntryIds(new Set(filteredEntryIds));
+    }
   };
 
   const jumpToLedgerAccount = (account: string) => {
@@ -1263,184 +1348,228 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     debitDetail: lang === 'en' ? 'Debit' : lang === 'ko' ? '차변' : lang === 'zh' ? '借方' : '借方',
     creditDetail: lang === 'en' ? 'Credit' : lang === 'ko' ? '대변' : lang === 'zh' ? '貸方' : '貸方',
     fullDesc: lang === 'en' ? 'Description' : lang === 'ko' ? '적요' : lang === 'zh' ? '摘要' : '摘要',
+    deleteShort: lang === 'en' ? 'Delete' : lang === 'ko' ? '삭제' : lang === 'zh' ? '删除' : '削除',
+    selectBtn: lang === 'en' ? 'Select' : lang === 'ko' ? '선택' : lang === 'zh' ? '选择' : '選択',
+    doneBtn: lang === 'en' ? 'Done' : lang === 'ko' ? '완료' : lang === 'zh' ? '完成' : '完了',
+    selectedCount: (n: number) =>
+      lang === 'en'
+        ? `${n} selected`
+        : lang === 'ko'
+          ? `${n}건 선택됨`
+          : lang === 'zh'
+            ? `已选 ${n} 笔`
+            : `${n}件を選択中`,
+    deleteSelected: (n: number) =>
+      lang === 'en'
+        ? `Delete (${n})`
+        : lang === 'ko'
+          ? `삭제 (${n})`
+          : lang === 'zh'
+            ? `删除 (${n})`
+            : `削除 (${n})`,
   };
 
-  // Compact mobile journal row inside a unified minimal list card — tap to smoothly reveal details
+  // Compact mobile journal row — left-swipe to delete, tap to expand details, long-press or 'Select' for multi-delete
   const renderMobileJournalCard = (entry: JournalEntry) => {
     const visual = getEntryVisualKind(entry);
     const primaryBadge = getAccountBadgeTheme(visual.primaryAccount);
     const hasMismatch = entry.debitAmount !== entry.creditAmount;
     const hasEntryError = hasMismatch || errorEntryIdSet.has(entry.id);
     const isExpanded = expandedEntryId === entry.id;
+    const isSelected = selectedEntryIds.has(entry.id);
 
-    return (
-      <div
-        key={entry.id}
-        className="transition-colors"
-        style={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
-      >
-        <button
-          type="button"
-          onClick={() => toggleEntryExpanded(entry.id)}
-          aria-expanded={isExpanded}
-          className="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-[var(--app-surface-subtle)] active:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
-        >
-          <div className="min-w-0 flex-1 flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span
-                className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold border whitespace-nowrap shrink-0"
-                style={{
-                  color: primaryBadge.text,
-                  backgroundColor: primaryBadge.bg,
-                  borderColor: primaryBadge.border,
-                }}
-              >
-                {accountName(visual.primaryAccount)}
-              </span>
-              <span className="text-[13px] font-medium text-[var(--app-text)] truncate">
-                {entry.description}
-              </span>
-              {entry.isAiGenerated && (
-                <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--app-ochre)' }} />
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--app-text-muted)] min-w-0">
-              <span className="font-mono tabular-nums whitespace-nowrap shrink-0">{entry.date}</span>
-              <span className="opacity-50" aria-hidden="true">·</span>
-              <span className="truncate">
-                {accountName(entry.debitAccount)} → {accountName(entry.creditAccount)}
-              </span>
-              {hasEntryError && (
-                <span
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0"
-                  style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)' }}
-                >
-                  <AlertTriangle className="w-2.5 h-2.5" />
-                  {detailLabels.errorTag}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center shrink-0">
-            <span
-              className="font-mono tabular-nums text-sm font-bold tracking-tight whitespace-nowrap"
-              style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
-            >
-              {visual.sign}¥{entry.debitAmount.toLocaleString()}
+    const expandedContent = (
+      <div className="px-3.5 pb-3 pt-1 bg-[var(--app-surface-subtle)] border-t border-[var(--app-border)] space-y-2.5 text-xs">
+        <div className="grid grid-cols-2 gap-2 pt-1.5">
+          <div className="rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] px-2.5 py-1.5">
+            <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.debitDetail}</span>
+            <span className="font-bold text-[var(--app-text)] block truncate">{accountName(entry.debitAccount)}</span>
+            <span className="font-mono tabular-nums text-[11px] text-[var(--app-text-secondary)]">
+              ¥{entry.debitAmount.toLocaleString()}
             </span>
           </div>
-        </button>
-
-        <AnimatePresence initial={false}>
-          {isExpanded && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="overflow-hidden"
+          <div className="rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] px-2.5 py-1.5">
+            <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.creditDetail}</span>
+            <span className="font-bold text-[var(--app-text)] block truncate">{accountName(entry.creditAccount)}</span>
+            <span
+              className="font-mono tabular-nums text-[11px]"
+              style={{ color: hasMismatch ? 'var(--app-clay)' : 'var(--app-text-secondary)' }}
             >
-              <div className="px-3.5 pb-3 pt-1 bg-[var(--app-surface-subtle)] border-t border-[var(--app-border)] space-y-2.5 text-xs">
-                <div className="grid grid-cols-2 gap-2 pt-1.5">
-                  <div className="rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] px-2.5 py-1.5">
-                    <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.debitDetail}</span>
-                    <span className="font-bold text-[var(--app-text)] block truncate">{accountName(entry.debitAccount)}</span>
-                    <span className="font-mono tabular-nums text-[11px] text-[var(--app-text-secondary)]">
-                      ¥{entry.debitAmount.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] px-2.5 py-1.5">
-                    <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.creditDetail}</span>
-                    <span className="font-bold text-[var(--app-text)] block truncate">{accountName(entry.creditAccount)}</span>
-                    <span
-                      className="font-mono tabular-nums text-[11px]"
-                      style={{ color: hasMismatch ? 'var(--app-clay)' : 'var(--app-text-secondary)' }}
-                    >
-                      ¥{entry.creditAmount.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
+              ¥{entry.creditAmount.toLocaleString()}
+            </span>
+          </div>
+        </div>
 
-                {hasMismatch && (
-                  <div
-                    className="rounded-lg px-2.5 py-1.5 border text-[11px] font-bold flex items-center gap-1.5"
-                    style={{
-                      color: 'var(--app-clay)',
-                      backgroundColor: 'var(--app-surface)',
-                      borderColor: 'var(--app-clay-border)',
-                    }}
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      ¥{entry.debitAmount.toLocaleString()} ≠ ¥{entry.creditAmount.toLocaleString()}
-                    </span>
-                  </div>
-                )}
+        {hasMismatch && (
+          <div
+            className="rounded-lg px-2.5 py-1.5 border text-[11px] font-bold flex items-center gap-1.5"
+            style={{
+              color: 'var(--app-clay)',
+              backgroundColor: 'var(--app-surface)',
+              borderColor: 'var(--app-clay-border)',
+            }}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              ¥{entry.debitAmount.toLocaleString()} ≠ ¥{entry.creditAmount.toLocaleString()}
+            </span>
+          </div>
+        )}
 
-                <div className="space-y-1">
-                  <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.fullDesc}</span>
-                  <p className="text-xs text-[var(--app-text)] leading-relaxed break-words">{entry.description}</p>
-                  {entry.explanation && (
-                    <p className="text-[11px] text-[var(--app-text-secondary)] leading-relaxed bg-[var(--app-surface)] border border-[var(--app-border)] rounded-lg px-2.5 py-1.5 mt-1">
-                      {entry.explanation}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => openQuickSheet('manual', entry)}
-                    className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-xs inline-flex items-center justify-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>{t.editLabel}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => jumpToLedgerAccount(visual.primaryAccount)}
-                    className="min-h-[36px] px-2.5 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] font-semibold text-xs inline-flex items-center justify-center gap-1 tap-scale cursor-pointer whitespace-nowrap"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>{detailLabels.viewLedger}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteEntry(entry.id)}
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-clay)] tap-scale cursor-pointer"
-                    aria-label={t.moveToTrashLabel}
-                    title={t.moveToTrashLabel}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </motion.div>
+        <div className="space-y-1">
+          <span className="text-[10px] text-[var(--app-text-muted)] block">{detailLabels.fullDesc}</span>
+          <p className="text-xs text-[var(--app-text)] leading-relaxed break-words">{entry.description}</p>
+          {entry.explanation && (
+            <p className="text-[11px] text-[var(--app-text-secondary)] leading-relaxed bg-[var(--app-surface)] border border-[var(--app-border)] rounded-lg px-2.5 py-1.5 mt-1">
+              {entry.explanation}
+            </p>
           )}
-        </AnimatePresence>
+        </div>
+
+        <div className="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => openQuickSheet('manual', entry)}
+            className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-[var(--app-accent)] text-[var(--app-accent-text)] font-bold text-xs inline-flex items-center justify-center gap-1.5 tap-scale cursor-pointer whitespace-nowrap"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>{t.editLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => jumpToLedgerAccount(visual.primaryAccount)}
+            className="min-h-[36px] px-2.5 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] font-semibold text-xs inline-flex items-center justify-center gap-1 tap-scale cursor-pointer whitespace-nowrap"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>{detailLabels.viewLedger}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteEntry(entry.id)}
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-clay)] tap-scale cursor-pointer"
+            aria-label={t.moveToTrashLabel}
+            title={t.moveToTrashLabel}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
+    );
+
+    return (
+      <SwipeableMobileRow
+        key={entry.id}
+        id={entry.id}
+        isExpanded={isExpanded}
+        isSwipedOpen={openSwipeId === entry.id}
+        onSwipeOpenChange={setOpenSwipeId}
+        selectionMode={selectionMode}
+        isSelected={isSelected}
+        onToggleSelect={() => toggleEntrySelection(entry.id)}
+        onEnterSelectionWithSelf={() => enterSelectionWithEntry(entry.id)}
+        onTapRow={() => toggleEntryExpanded(entry.id)}
+        onDelete={() => handleDeleteEntry(entry.id)}
+        deleteLabel={detailLabels.deleteShort}
+        rowBgStyle={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
+        expandedContent={expandedContent}
+      >
+        <div className="min-w-0 flex-1 flex flex-col gap-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold border whitespace-nowrap shrink-0"
+              style={{
+                color: primaryBadge.text,
+                backgroundColor: primaryBadge.bg,
+                borderColor: primaryBadge.border,
+              }}
+            >
+              {accountName(visual.primaryAccount)}
+            </span>
+            <span className="text-[13px] font-medium text-[var(--app-text)] truncate">
+              {entry.description}
+            </span>
+            {entry.isAiGenerated && (
+              <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--app-ochre)' }} />
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--app-text-muted)] min-w-0">
+            <span className="font-mono tabular-nums whitespace-nowrap shrink-0">{entry.date}</span>
+            <span className="opacity-50" aria-hidden="true">·</span>
+            <span className="truncate">
+              {accountName(entry.debitAccount)} → {accountName(entry.creditAccount)}
+            </span>
+            {hasEntryError && (
+              <span
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0"
+                style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)' }}
+              >
+                <AlertTriangle className="w-2.5 h-2.5" />
+                {detailLabels.errorTag}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center shrink-0">
+          <span
+            className="font-mono tabular-nums text-sm font-bold tracking-tight whitespace-nowrap"
+            style={{ color: hasEntryError ? 'var(--app-clay)' : visual.amountColor }}
+          >
+            {visual.sign}¥{entry.debitAmount.toLocaleString()}
+          </span>
+        </div>
+      </SwipeableMobileRow>
     );
   };
 
-  // Compact desktop journal row — click row to smoothly expand details & actions underneath
+  // Compact desktop journal row — hover reveals subtle right-edge trash icon, click expands details, 'Select' enables multi-delete
   const renderDesktopJournalRow = (entry: JournalEntry) => {
     const debitBadge = getAccountBadgeTheme(entry.debitAccount);
     const creditBadge = getAccountBadgeTheme(entry.creditAccount);
     const visual = getEntryVisualKind(entry);
     const hasMismatch = entry.debitAmount !== entry.creditAmount;
     const hasEntryError = hasMismatch || errorEntryIdSet.has(entry.id);
-    const isExpanded = expandedEntryId === entry.id;
+    const isExpanded = !selectionMode && expandedEntryId === entry.id;
+    const isSelected = selectedEntryIds.has(entry.id);
 
     return (
       <React.Fragment key={entry.id}>
         <tr
-          onClick={() => toggleEntryExpanded(entry.id)}
-          aria-expanded={isExpanded}
-          className="hover:bg-[var(--app-surface-subtle)] transition-colors cursor-pointer"
-          style={hasEntryError ? { backgroundColor: 'var(--app-clay-bg)' } : undefined}
+          onClick={() => (selectionMode ? toggleEntrySelection(entry.id) : toggleEntryExpanded(entry.id))}
+          aria-expanded={selectionMode ? undefined : isExpanded}
+          aria-selected={selectionMode ? isSelected : undefined}
+          className="group hover:bg-[var(--app-surface-subtle)] transition-colors cursor-pointer"
+          style={
+            isSelected
+              ? { backgroundColor: 'var(--app-surface-subtle)' }
+              : hasEntryError
+                ? { backgroundColor: 'var(--app-clay-bg)' }
+                : undefined
+          }
         >
+          {selectionMode && (
+            <td
+              className="py-2.5 pl-4 pr-1 w-9 whitespace-nowrap"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleEntrySelection(entry.id);
+              }}
+            >
+              <span
+                role="checkbox"
+                aria-checked={isSelected}
+                aria-label={entry.description}
+                className={`w-[18px] h-[18px] rounded-md border inline-flex items-center justify-center transition-colors ${
+                  isSelected
+                    ? 'bg-[var(--app-accent)] border-[var(--app-accent)] text-[var(--app-accent-text)]'
+                    : 'bg-[var(--app-surface)] border-[var(--app-border-strong)]'
+                }`}
+              >
+                {isSelected && <Check className="w-3 h-3" strokeWidth={3} />}
+              </span>
+            </td>
+          )}
           <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-[var(--app-text-muted)] whitespace-nowrap">
             {entry.date}
           </td>
@@ -1482,20 +1611,37 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
               )}
             </div>
           </td>
-          <td className="py-2.5 px-4 max-w-md">
-            <div className="text-[13px] font-medium text-[var(--app-text)] flex items-center gap-1.5 min-w-0">
-              <span className="truncate">{entry.description}</span>
-              {entry.isAiGenerated && (
-                <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--app-ochre)' }} />
-              )}
-              {hasEntryError && (
-                <span
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0"
-                  style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)', borderColor: 'var(--app-clay-border)' }}
+          <td className="py-2.5 pl-4 pr-3 max-w-md">
+            <div className="text-[13px] font-medium text-[var(--app-text)] flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="truncate">{entry.description}</span>
+                {entry.isAiGenerated && (
+                  <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--app-ochre)' }} />
+                )}
+                {hasEntryError && (
+                  <span
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0"
+                    style={{ color: 'var(--app-clay)', backgroundColor: 'var(--app-surface)', borderColor: 'var(--app-clay-border)' }}
+                  >
+                    <AlertTriangle className="w-2.5 h-2.5" />
+                    {hasMismatch ? `${t.thDebit} ≠ ${t.thCredit}` : detailLabels.errorTag}
+                  </span>
+                )}
+              </div>
+
+              {!selectionMode && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteEntry(entry.id);
+                  }}
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-clay)] hover:bg-[var(--app-clay-bg)] cursor-pointer shrink-0"
+                  title={t.moveToTrashLabel}
+                  aria-label={t.moveToTrashLabel}
                 >
-                  <AlertTriangle className="w-2.5 h-2.5" />
-                  {hasMismatch ? `${t.thDebit} ≠ ${t.thCredit}` : detailLabels.errorTag}
-                </span>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               )}
             </div>
           </td>
@@ -1505,7 +1651,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
         <AnimatePresence initial={false}>
           {isExpanded && (
             <tr className="bg-[var(--app-surface-subtle)]">
-              <td colSpan={6} className="p-0 border-t border-[var(--app-border)]">
+              <td colSpan={selectionMode ? 7 : 6} className="p-0 border-t border-[var(--app-border)]">
                 <motion.div
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
@@ -1574,16 +1720,6 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     );
   };
 
-  const currentLangOption = LANGUAGE_OPTIONS.find((opt) => opt.id === userSettings.language) || LANGUAGE_OPTIONS[0];
-  const compactLangBadge =
-    userSettings.language === 'ja'
-      ? { mobile: '日', desktop: '日本語' }
-      : userSettings.language === 'ko'
-        ? { mobile: '한', desktop: '한국어' }
-        : userSettings.language === 'zh'
-          ? { mobile: '中', desktop: '中文' }
-          : { mobile: 'EN', desktop: 'English' };
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-[100dvh] overflow-x-clip app-canvas font-sans antialiased flex flex-col">
@@ -1646,7 +1782,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                     <Trash2 className="w-3.5 h-3.5 opacity-80 shrink-0" />
                   )}
                   <span className="text-xs sm:text-sm font-medium truncate">
-                    {undoToast.kind === 'reset' ? undoToast.label : t.movedToTrashToast}
+                    {undoToast.kind === 'reset' || undoToast.kind === 'batch'
+                      ? undoToast.label
+                      : t.movedToTrashToast}
                   </span>
                 </div>
                 <button
@@ -1711,67 +1849,6 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 <span className="font-mono tabular-nums text-[var(--app-text-muted)]">{t.savedAt} {lastSavedTime}</span>
                 <span className="text-[var(--app-border-strong)]">·</span>
                 <span className="font-mono tabular-nums text-[var(--app-text-muted)]">{t.lastEntry} {latestEntryDate}</span>
-              </div>
-
-              {/* 1-Tap Language Switcher Dropdown */}
-              <div className="relative" ref={langMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playFeedback('tap');
-                    setLangMenuOpen((v) => !v);
-                  }}
-                  aria-haspopup="menu"
-                  aria-expanded={langMenuOpen}
-                  aria-label={t.settingsLanguageSection}
-                  className="h-[36px] sm:h-[38px] px-2 sm:px-2.5 flex items-center justify-center gap-1 rounded-xl text-[var(--app-text-secondary)] hover:text-[var(--app-text)] bg-[var(--app-surface-subtle)] sm:bg-[var(--app-surface)] border border-[var(--app-border)] hover:bg-[var(--app-surface-muted)] tap-scale cursor-pointer shrink-0"
-                >
-                  <Globe className="w-3.5 h-3.5 shrink-0" />
-                  <span className="sm:hidden text-[11px] font-bold whitespace-nowrap">{compactLangBadge.mobile}</span>
-                  <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">{compactLangBadge.desktop}</span>
-                </button>
-
-                <AnimatePresence>
-                  {langMenuOpen && (
-                    <motion.div
-                      role="menu"
-                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 4, scale: 0.96 }}
-                      transition={{ duration: 0.16 }}
-                      className="absolute right-0 mt-2 w-40 rounded-2xl app-surface border border-[var(--app-border)] shadow-xl p-1.5 z-50"
-                    >
-                      {LANGUAGE_OPTIONS.map((opt) => {
-                        const isActive = userSettings.language === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={isActive}
-                            onClick={() => {
-                              playFeedback('tap');
-                              setUserSettings((prev) => ({ ...prev, language: opt.id }));
-                              setLangMenuOpen(false);
-                            }}
-                            className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              isActive
-                                ? 'bg-[var(--app-accent)] text-[var(--app-accent-text)]'
-                                : 'text-[var(--app-text)] hover:bg-[var(--app-surface-muted)]'
-                            }`}
-                          >
-                            <span>{opt.nativeLabel}</span>
-                            {isActive ? (
-                              <Check className="w-3.5 h-3.5 shrink-0" />
-                            ) : (
-                              <span className="text-[10px] font-mono opacity-55">{opt.shortLabel}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </div>
 
               {/* Settings Button */}
@@ -2169,18 +2246,26 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                   </AnimatePresence>
                 </div>
 
-                {/* Compact Count & Sort Header */}
+                {/* Compact Count, Sort & Selection Mode Header */}
                 <div className="flex items-center justify-between gap-2 px-1">
                   <div className="text-xs text-[var(--app-text-secondary)] whitespace-nowrap">
-                    {t.matchingEntriesPrefix}{' '}
-                    <strong className="font-mono tabular-nums text-[13px] font-bold text-[var(--app-text)]">
-                      {filteredEntries.length}
-                    </strong>{' '}
-                    / <span className="font-mono tabular-nums">{activeEntries.length}</span>
-                    {t.countUnit ? `${t.countUnit}` : ''}
+                    {selectionMode ? (
+                      <strong className="font-bold text-[var(--app-text)]">
+                        {detailLabels.selectedCount(selectedInFilterCount)}
+                      </strong>
+                    ) : (
+                      <>
+                        {t.matchingEntriesPrefix}{' '}
+                        <strong className="font-mono tabular-nums text-[13px] font-bold text-[var(--app-text)]">
+                          {filteredEntries.length}
+                        </strong>{' '}
+                        / <span className="font-mono tabular-nums">{activeEntries.length}</span>
+                        {t.countUnit ? `${t.countUnit}` : ''}
+                      </>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    {!userSettings.showIncomeChart && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!selectionMode && !userSettings.showIncomeChart && (
                       <button
                         type="button"
                         onClick={() => {
@@ -2201,13 +2286,30 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         </span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-                      className="text-[11px] sm:text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] whitespace-nowrap cursor-pointer"
-                    >
-                      {sortOrder === 'desc' ? t.sortDescInline : t.sortAscInline}
-                    </button>
+                    {!selectionMode && (
+                      <button
+                        type="button"
+                        onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                        className="text-[11px] sm:text-xs font-semibold text-[var(--app-text-secondary)] hover:text-[var(--app-text)] whitespace-nowrap cursor-pointer"
+                      >
+                        {sortOrder === 'desc' ? t.sortDescInline : t.sortAscInline}
+                      </button>
+                    )}
+                    {filteredEntries.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={toggleSelectionMode}
+                        aria-pressed={selectionMode}
+                        className={`h-[28px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap tap-scale cursor-pointer transition-colors ${
+                          selectionMode
+                            ? 'bg-[var(--app-accent)] text-[var(--app-accent-text)] border-[var(--app-accent)]'
+                            : 'bg-[var(--app-surface)] text-[var(--app-text-secondary)] border-[var(--app-border)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]'
+                        }`}
+                      >
+                        <CheckSquare className="w-3 h-3 shrink-0" />
+                        <span>{selectionMode ? detailLabels.doneBtn : detailLabels.selectBtn}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2243,18 +2345,34 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
+                              {selectionMode && (
+                                <th className="py-2.5 pl-4 pr-1 w-9 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={toggleSelectAllFiltered}
+                                    aria-label={isAllFilteredSelected ? t.deselectAllBtn : t.selectAllBtn}
+                                    className={`w-[18px] h-[18px] rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                                      isAllFilteredSelected
+                                        ? 'bg-[var(--app-accent)] border-[var(--app-accent)] text-[var(--app-accent-text)]'
+                                        : 'bg-[var(--app-surface)] border-[var(--app-border-strong)]'
+                                    }`}
+                                  >
+                                    {isAllFilteredSelected && <Check className="w-3 h-3" strokeWidth={3} />}
+                                  </button>
+                                </th>
+                              )}
                               <th className="py-2.5 px-4 whitespace-nowrap">{t.thDate}</th>
                               <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thDebit}</th>
                               <th className="py-2.5 px-1 text-center w-6"></th>
                               <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thCredit}</th>
                               <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.thAmount}</th>
-                              <th className="py-2.5 px-4">{t.thDescription}</th>
+                              <th className="py-2.5 pl-4 pr-3">{t.thDescription}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[var(--app-border)]">
                             {filteredEntries.length === 0 ? (
                               <tr>
-                                <td colSpan={6} className="text-center py-12 text-xs text-[var(--app-text-muted)]">
+                                <td colSpan={selectionMode ? 7 : 6} className="text-center py-12 text-xs text-[var(--app-text-muted)]">
                                   {t.emptyJournalDesktop}
                                 </td>
                               </tr>
@@ -2312,12 +2430,13 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                             <table className="w-full text-left border-collapse">
                               <thead>
                                 <tr className="bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] text-[var(--app-text-muted)] text-[11px] font-semibold">
+                                  {selectionMode && <th className="py-2.5 pl-4 pr-1 w-9 whitespace-nowrap"></th>}
                                   <th className="py-2.5 px-4 whitespace-nowrap">{t.thDate}</th>
                                   <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thDebit}</th>
                                   <th className="py-2.5 px-1 text-center w-6"></th>
                                   <th className="py-2.5 px-2.5 whitespace-nowrap">{t.thCredit}</th>
                                   <th className="py-2.5 px-3 text-right whitespace-nowrap">{t.thAmount}</th>
-                                  <th className="py-2.5 px-4">{t.thDescription}</th>
+                                  <th className="py-2.5 pl-4 pr-3">{t.thDescription}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[var(--app-border)]">
@@ -3300,7 +3419,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
         {/* Footer (Theme-coordinated, minimal) */}
         <footer
-          className="mt-auto border-t pb-20 md:pb-8 print:hidden"
+          className="mt-auto border-t pb-24 md:pb-12 print:hidden"
           style={{
             backgroundColor: 'var(--app-footer-bg)',
             borderColor: 'var(--app-footer-border)',
@@ -3361,16 +3480,70 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           </div>
         </footer>
 
-        {/* Unified Floating "+ Add Entry" Button for Mobile & Desktop (opens QuickEntrySheet) */}
-        <button
-          type="button"
-          onClick={() => openQuickSheet('manual')}
-          className="inline-flex fixed bottom-[calc(env(safe-area-inset-bottom,0px)+16px)] right-4 md:bottom-6 md:right-6 z-40 h-11 sm:h-12 px-4 sm:px-5 rounded-full bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-xs sm:text-sm items-center gap-1.5 shadow-lg tap-scale cursor-pointer print:hidden whitespace-nowrap"
-          aria-label={t.addEntryBtn}
-        >
-          <Plus className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" strokeWidth={2.5} />
-          <span>{t.addEntryBtn}</span>
-        </button>
+        {/* Floating Batch Selection Action Bar (shown only during Selection Mode) */}
+        <AnimatePresence>
+          {selectionMode && activeTab === 'journal' && (
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+20px)] md:bottom-7 inset-x-3 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-full md:max-w-lg z-40 print:hidden"
+            >
+              <div className="app-surface rounded-2xl border border-[var(--app-border-strong)] shadow-2xl px-3 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllFiltered}
+                    className="h-[34px] px-2.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)] text-[11px] sm:text-xs font-semibold text-[var(--app-text)] whitespace-nowrap tap-scale cursor-pointer"
+                  >
+                    {isAllFilteredSelected ? t.deselectAllBtn : t.selectAllBtn}
+                  </button>
+                  <span className="text-[11px] sm:text-xs font-bold text-[var(--app-text-secondary)] truncate whitespace-nowrap">
+                    {detailLabels.selectedCount(selectedInFilterCount)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={toggleSelectionMode}
+                    className="h-[34px] px-2.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-muted)] text-[11px] sm:text-xs font-semibold text-[var(--app-text-secondary)] whitespace-nowrap tap-scale cursor-pointer"
+                  >
+                    {t.cancelBtn}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedInFilterCount === 0}
+                    onClick={() =>
+                      handleBatchDeleteEntries(
+                        filteredEntryIds.filter((id) => selectedEntryIds.has(id))
+                      )
+                    }
+                    className="h-[34px] px-3 rounded-xl text-white font-bold text-[11px] sm:text-xs inline-flex items-center gap-1.5 whitespace-nowrap tap-scale cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    style={{ backgroundColor: 'var(--app-clay)' }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{detailLabels.deleteSelected(selectedInFilterCount)}</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Unified Floating "+" Icon Button for Mobile & Desktop (hidden during Selection Mode) */}
+        {!selectionMode && (
+          <button
+            type="button"
+            onClick={() => openQuickSheet('manual')}
+            className="inline-flex fixed bottom-[calc(env(safe-area-inset-bottom,0px)+28px)] right-5 md:bottom-8 md:right-8 z-40 w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] items-center justify-center shadow-lg tap-scale cursor-pointer print:hidden"
+            aria-label={t.addEntryBtn}
+            title={t.addEntryBtn}
+          >
+            <Plus className="w-6 h-6 shrink-0" strokeWidth={2.5} />
+          </button>
+        )}
 
         {/* Bottom-Sheet Quick Entry / Edit Modal */}
         <QuickEntrySheet

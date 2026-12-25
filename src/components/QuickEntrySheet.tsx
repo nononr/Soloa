@@ -431,7 +431,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             </div>
 
             {!editingEntry && (
-              <div className="px-5 pt-4 pb-1 shrink-0">
+              <div className="px-5 pt-3.5 pb-2.5 shrink-0">
                 <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--app-surface-muted)] border border-[var(--app-border)]">
                   {(
                     [
@@ -467,7 +467,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
             {mode === 'manual' && (
               <form onSubmit={handleManualSubmit} className="flex-1 flex flex-col min-h-0">
-                <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+                <div className="flex-1 overflow-y-auto px-5 pt-4 pb-8 space-y-5">
                   {editingEntry && editingEntry.debitAmount !== editingEntry.creditAmount && (
                     <div
                       role="alert"
@@ -699,7 +699,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                   )}
                 </div>
 
-                <div className="shrink-0 px-5 py-3.5 pb-safe border-t border-[var(--app-border)] bg-[var(--app-surface)] flex items-center gap-2.5">
+                <div className="shrink-0 px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] border-t border-[var(--app-border)] bg-[var(--app-surface)] flex items-center gap-2.5">
                   {editingEntry && onDeleteEntry && (
                     <button
                       type="button"
@@ -725,7 +725,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             )}
 
             {mode === 'ai' && !editingEntry && (
-              <div className="flex-1 overflow-y-auto px-5 py-5 pb-safe space-y-5">
+              <div className="flex-1 overflow-y-auto px-5 pt-4 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-5">
                 <form onSubmit={handleAiAnalyze} className="space-y-4">
                   <div className="space-y-2">
                     <label htmlFor="qe-ai-prompt" className="block text-xs font-semibold text-[var(--app-text-secondary)]">
@@ -911,7 +911,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             )}
 
             {mode === 'file' && !editingEntry && (
-              <div className="flex-1 overflow-y-auto px-5 py-6 pb-safe space-y-4">
+              <div className="flex-1 overflow-y-auto px-5 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-4">
                 <div
                   onClick={() => {
                     playFeedback('tap');
