@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KAKUTEI</string>
+    <string name="title_activity_main">KAKUTEI</string>
+    <string name="package_name">jp.kakutei.bookkeeping</string>
+    <string name="custom_url_scheme">jp.kakutei.bookkeeping</string>
+</resources>

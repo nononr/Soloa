@@ -1,0 +1,14 @@
+node_modules
+dist
+android
+ios
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.data
+*.log
+*.jks
+*.keystore
+.DS_Store
