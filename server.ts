@@ -31,7 +31,7 @@ app.use((req, res, next) => {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Kakutei-Client-Id");
   }
   if (req.method === "OPTIONS") {
     return res.status(204).end();
@@ -63,44 +63,234 @@ function getAiClient(): GoogleGenAI {
   return aiClient;
 }
 
+// Free-tier AI quota limits (JST daily & monthly reset, configurable via env vars)
+const AI_DAILY_LIMIT = Math.max(1, Number(process.env.AI_DAILY_LIMIT) || 5);
+const AI_MONTHLY_LIMIT = Math.max(AI_DAILY_LIMIT, Number(process.env.AI_MONTHLY_LIMIT) || 20);
+// IP cap allows up to 2 devices on shared Wi-Fi while stopping localStorage-clear abuse
+const AI_IP_DAILY_LIMIT = AI_DAILY_LIMIT * 2;
+const AI_IP_MONTHLY_LIMIT = AI_MONTHLY_LIMIT * 2;
+const AI_QUOTA_PATH = process.env.AI_QUOTA_PATH || path.join(process.cwd(), ".data", "ai-quota.json");
+
+interface QuotaBucket {
+  dayKey: string;
+  dailyUsed: number;
+  monthKey: string;
+  monthlyUsed: number;
+}
+
+interface QuotaStore {
+  clients: Record<string, QuotaBucket>;
+  ips: Record<string, QuotaBucket>;
+}
+
+interface AiQuotaStatus {
+  dailyUsed: number;
+  dailyLimit: number;
+  dailyRemaining: number;
+  monthlyUsed: number;
+  monthlyLimit: number;
+  monthlyRemaining: number;
+  dayKey: string;
+  monthKey: string;
+  blockedReason: "daily" | "monthly" | null;
+}
+
+interface QuotaReservation {
+  clientId: string;
+  ip: string;
+  dayKey: string;
+  monthKey: string;
+}
+
+function getJstDateKeys(): { dayKey: string; monthKey: string } {
+  const jstIso = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString();
+  return {
+    dayKey: jstIso.slice(0, 10),
+    monthKey: jstIso.slice(0, 7),
+  };
+}
+
+function loadQuotaStore(): QuotaStore {
+  try {
+    if (fs.existsSync(AI_QUOTA_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(AI_QUOTA_PATH, "utf8"));
+      return {
+        clients: parsed && typeof parsed.clients === "object" ? parsed.clients : {},
+        ips: parsed && typeof parsed.ips === "object" ? parsed.ips : {},
+      };
+    }
+  } catch (err) {
+    console.warn("[AI Quota] Failed to load persisted quota store, starting fresh:", err);
+  }
+  return { clients: {}, ips: {} };
+}
+
+const quotaStore: QuotaStore = loadQuotaStore();
+let quotaSaveTimer: NodeJS.Timeout | null = null;
+
+function scheduleQuotaSave() {
+  if (quotaSaveTimer) return;
+  quotaSaveTimer = setTimeout(() => {
+    quotaSaveTimer = null;
+    const { monthKey } = getJstDateKeys();
+    // Prune stale buckets from previous months so the file stays tiny
+    for (const k of Object.keys(quotaStore.clients)) {
+      if (quotaStore.clients[k]?.monthKey !== monthKey) delete quotaStore.clients[k];
+    }
+    for (const k of Object.keys(quotaStore.ips)) {
+      if (quotaStore.ips[k]?.monthKey !== monthKey) delete quotaStore.ips[k];
+    }
+    void fs.promises
+      .mkdir(path.dirname(AI_QUOTA_PATH), { recursive: true })
+      .then(() => fs.promises.writeFile(AI_QUOTA_PATH, JSON.stringify(quotaStore), "utf8"))
+      .catch((err) => console.warn("[AI Quota] Failed to persist quota store:", err));
+  }, 400);
+}
+
+function getClientIp(req: express.Request): string {
+  return String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+}
+
+function getClientId(req: express.Request): string {
+  const raw = String(req.headers["x-kakutei-client-id"] || "").trim();
+  if (/^[a-zA-Z0-9_-]{8,80}$/.test(raw)) return raw;
+  return `ip:${getClientIp(req)}`;
+}
+
+function normalizeBucket(bucket: QuotaBucket | undefined, dayKey: string, monthKey: string): QuotaBucket {
+  if (!bucket) {
+    return { dayKey, dailyUsed: 0, monthKey, monthlyUsed: 0 };
+  }
+  const monthlyUsed = bucket.monthKey === monthKey ? Math.max(0, bucket.monthlyUsed || 0) : 0;
+  const dailyUsed = bucket.dayKey === dayKey ? Math.max(0, bucket.dailyUsed || 0) : 0;
+  return { dayKey, dailyUsed, monthKey, monthlyUsed };
+}
+
+function getAiQuotaStatus(clientId: string, ip: string): AiQuotaStatus {
+  const { dayKey, monthKey } = getJstDateKeys();
+  const cBucket = normalizeBucket(quotaStore.clients[clientId], dayKey, monthKey);
+  const ipBucket = normalizeBucket(quotaStore.ips[ip], dayKey, monthKey);
+
+  const clientDailyRem = Math.max(0, AI_DAILY_LIMIT - cBucket.dailyUsed);
+  const ipDailyRem = Math.max(0, AI_IP_DAILY_LIMIT - ipBucket.dailyUsed);
+  const clientMonthlyRem = Math.max(0, AI_MONTHLY_LIMIT - cBucket.monthlyUsed);
+  const ipMonthlyRem = Math.max(0, AI_IP_MONTHLY_LIMIT - ipBucket.monthlyUsed);
+
+  const monthlyRemaining = Math.min(clientMonthlyRem, ipMonthlyRem);
+  const dailyRemaining = Math.min(clientDailyRem, ipDailyRem, monthlyRemaining);
+
+  let blockedReason: "daily" | "monthly" | null = null;
+  if (monthlyRemaining <= 0) blockedReason = "monthly";
+  else if (dailyRemaining <= 0) blockedReason = "daily";
+
+  return {
+    dailyUsed: Math.min(AI_DAILY_LIMIT, AI_DAILY_LIMIT - dailyRemaining),
+    dailyLimit: AI_DAILY_LIMIT,
+    dailyRemaining,
+    monthlyUsed: Math.min(AI_MONTHLY_LIMIT, AI_MONTHLY_LIMIT - monthlyRemaining),
+    monthlyLimit: AI_MONTHLY_LIMIT,
+    monthlyRemaining,
+    dayKey,
+    monthKey,
+    blockedReason,
+  };
+}
+
+function buildQuotaExceededMessage(reason: "daily" | "monthly", lang: SupportedLanguage): string {
+  if (reason === "monthly") {
+    if (lang === "en") {
+      return `You've reached this month's free AI limit (${AI_MONTHLY_LIMIT} uses/month). It resets on the 1st of next month. Manual bookkeeping remains unlimited and free.`;
+    }
+    if (lang === "ko") {
+      return `이번 달 무료 AI 한도(월 ${AI_MONTHLY_LIMIT}회)를 모두 사용했습니다. 다음 달 1일에 초기화되며, 수동 기장은 횟수 제한 없이 계속 이용하실 수 있습니다.`;
+    }
+    if (lang === "zh") {
+      return `本月免费 AI 额度（每月 ${AI_MONTHLY_LIMIT} 次）已用完，将于下月 1 日重置。手动记账可继续免费无限使用。`;
+    }
+    return `今月の無料AI上限（月${AI_MONTHLY_LIMIT}回）に達しました。来月1日に自動リセットされます。手動記帳は回数無制限で引き続きご利用いただけます。`;
+  }
+  if (lang === "en") {
+    return `You've reached today's free AI limit (${AI_DAILY_LIMIT} uses/day). It resets at midnight JST. Manual bookkeeping remains unlimited and free.`;
+  }
+  if (lang === "ko") {
+    return `오늘의 무료 AI 한도(하루 ${AI_DAILY_LIMIT}회)에 도달했습니다. 자정(JST)에 초기화되며, 수동 기장은 횟수 제한 없이 계속 이용하실 수 있습니다.`;
+  }
+  if (lang === "zh") {
+    return `今日免费 AI 额度（每日 ${AI_DAILY_LIMIT} 次）已用完，将于次日零点（日本时间）重置。手动记账可继续免费无限使用。`;
+  }
+  return `本日の無料AI上限（1日${AI_DAILY_LIMIT}回）に達しました。明日0時に自動リセットされます。手動記帳は回数無制限で引き続きご利用いただけます。`;
+}
+
+function reserveAiQuota(req: express.Request, res: express.Response, lang: SupportedLanguage): QuotaReservation | null {
+  const clientId = getClientId(req);
+  const ip = getClientIp(req);
+  const status = getAiQuotaStatus(clientId, ip);
+
+  if (status.blockedReason) {
+    res.status(429).json({
+      success: false,
+      quotaExceeded: true,
+      error: buildQuotaExceededMessage(status.blockedReason, lang),
+      quota: status,
+    });
+    return null;
+  }
+
+  const { dayKey, monthKey } = status;
+  const cBucket = normalizeBucket(quotaStore.clients[clientId], dayKey, monthKey);
+  cBucket.dailyUsed += 1;
+  cBucket.monthlyUsed += 1;
+  quotaStore.clients[clientId] = cBucket;
+
+  const ipBucket = normalizeBucket(quotaStore.ips[ip], dayKey, monthKey);
+  ipBucket.dailyUsed += 1;
+  ipBucket.monthlyUsed += 1;
+  quotaStore.ips[ip] = ipBucket;
+
+  scheduleQuotaSave();
+  return { clientId, ip, dayKey, monthKey };
+}
+
+function refundAiQuota(reservation: QuotaReservation) {
+  const cBucket = quotaStore.clients[reservation.clientId];
+  if (cBucket && cBucket.dayKey === reservation.dayKey && cBucket.dailyUsed > 0) {
+    cBucket.dailyUsed -= 1;
+  }
+  if (cBucket && cBucket.monthKey === reservation.monthKey && cBucket.monthlyUsed > 0) {
+    cBucket.monthlyUsed -= 1;
+  }
+  const ipBucket = quotaStore.ips[reservation.ip];
+  if (ipBucket && ipBucket.dayKey === reservation.dayKey && ipBucket.dailyUsed > 0) {
+    ipBucket.dailyUsed -= 1;
+  }
+  if (ipBucket && ipBucket.monthKey === reservation.monthKey && ipBucket.monthlyUsed > 0) {
+    ipBucket.monthlyUsed -= 1;
+  }
+  scheduleQuotaSave();
+}
+
 // Lightweight health check endpoint for Cloud Run / hosting probes
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     ok: true,
     service: "kakutei-api",
     aiConfigured: Boolean(getConfiguredApiKey()),
+    aiLimits: {
+      daily: AI_DAILY_LIMIT,
+      monthly: AI_MONTHLY_LIMIT,
+    },
   });
 });
 
-// Per-IP rate limiter for AI endpoints to protect quota and prevent abuse
-const aiRateLimitMap = new Map<string, number[]>();
-const AI_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const AI_RATE_LIMIT_MAX = Math.max(5, Number(process.env.AI_RATE_LIMIT_MAX) || 30);
-
-function getClientIp(req: express.Request): string {
-  return String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
-}
-
-function checkAiRateLimit(req: express.Request, res: express.Response, lang: SupportedLanguage): boolean {
+// Read-only AI quota status endpoint for displaying remaining free uses in the UI
+app.get("/api/ai-quota", (req, res) => {
+  const clientId = getClientId(req);
   const ip = getClientIp(req);
-  const now = Date.now();
-  const recent = (aiRateLimitMap.get(ip) || []).filter((ts) => now - ts < AI_RATE_LIMIT_WINDOW_MS);
-  if (recent.length >= AI_RATE_LIMIT_MAX) {
-    const errorMsg =
-      lang === "en"
-        ? "Too many AI requests right now. Please wait a few minutes and try again."
-        : lang === "ko"
-          ? "AI 요청이 짧은 시간에 집중되었습니다. 잠시 후 다시 시도해 주세요."
-          : lang === "zh"
-            ? "短时间内 AI 请求过多，请稍后再试。"
-            : "AI機能の利用が短時間に集中しています。しばらく時間をおいてから再度お試しください。";
-    res.status(429).json({ success: false, error: errorMsg });
-    return false;
-  }
-  recent.push(now);
-  aiRateLimitMap.set(ip, recent);
-  return true;
-}
+  return res.status(200).json({
+    success: true,
+    quota: getAiQuotaStatus(clientId, ip),
+  });
+});
 
 // Accounts lists for reference
 const VALID_ACCOUNTS = [
@@ -370,7 +560,8 @@ app.post("/api/suggest-journal", async (req, res) => {
 
   const todayStr = currentDate || new Date().toISOString().split('T')[0];
   const lang = normalizeLanguage(language);
-  if (!checkAiRateLimit(req, res, lang)) return;
+  const reservation = reserveAiQuota(req, res, lang);
+  if (!reservation) return;
 
   try {
     const ai = getAiClient();
@@ -413,12 +604,22 @@ app.post("/api/suggest-journal", async (req, res) => {
     if (!VALID_ACCOUNTS.includes(journal.debitAccount)) journal.debitAccount = "雑費";
     if (!VALID_ACCOUNTS.includes(journal.creditAccount)) journal.creditAccount = "事業主借";
 
-    return res.json({ success: true, journal });
+    return res.json({
+      success: true,
+      journal,
+      quota: getAiQuotaStatus(reservation.clientId, reservation.ip),
+    });
 
   } catch (error: any) {
+    refundAiQuota(reservation);
     console.warn("AI suggest Gemini call failed, using rule fallback:", error.message);
     const journal = fallbackSuggestJournal(prompt, todayStr, lang);
-    return res.json({ success: true, journal, fallback: true });
+    return res.json({
+      success: true,
+      journal,
+      fallback: true,
+      quota: getAiQuotaStatus(reservation.clientId, reservation.ip),
+    });
   }
 });
 
@@ -431,7 +632,8 @@ app.post("/api/parse-file-journal", async (req, res) => {
 
   const todayStr = currentDate || new Date().toISOString().split('T')[0];
   const lang = normalizeLanguage(language);
-  if (!checkAiRateLimit(req, res, lang)) return;
+  const reservation = reserveAiQuota(req, res, lang);
+  if (!reservation) return;
 
   try {
     const ai = getAiClient();
@@ -500,12 +702,22 @@ VALID_ACCOUNTS: [${VALID_ACCOUNTS.join(", ")}]
       explanation: item.explanation || "ファイルから自動抽出された仕訳項目です。"
     }));
 
-    return res.json({ success: true, entries: sanitizedEntries });
+    return res.json({
+      success: true,
+      entries: sanitizedEntries,
+      quota: getAiQuotaStatus(reservation.clientId, reservation.ip),
+    });
 
   } catch (error: any) {
+    refundAiQuota(reservation);
     console.warn("File parse Gemini call failed, using rule fallback:", error.message);
     const fallbackEntries = fallbackParseFileJournal(fileName || 'document', textData, todayStr, lang);
-    return res.json({ success: true, entries: fallbackEntries, fallback: true });
+    return res.json({
+      success: true,
+      entries: fallbackEntries,
+      fallback: true,
+      quota: getAiQuotaStatus(reservation.clientId, reservation.ip),
+    });
   }
 });
 

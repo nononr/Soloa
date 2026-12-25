@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { ACCOUNT_LIST, JournalEntry } from '../types';
 import { playFeedback } from '../utils/soundEngine';
-import { apiUrl } from '../utils/api';
+import { apiUrl, aiRequestHeaders, AiQuotaStatus } from '../utils/api';
 import { useI18n } from '../i18n/translations';
 
 export type QuickEntryMode = 'manual' | 'ai' | 'file';
@@ -52,6 +52,8 @@ interface QuickEntrySheetProps {
   isFileLoading: boolean;
   parsedFileName: string | null;
   fileParseError: string | null;
+  aiQuota?: AiQuotaStatus | null;
+  onQuotaUpdate?: (quota: AiQuotaStatus) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
 
@@ -68,6 +70,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   isFileLoading,
   parsedFileName,
   fileParseError,
+  aiQuota = null,
+  onQuotaUpdate,
   onNotify,
 }) => {
   const { lang, t, accountName, accountGroupLabel } = useI18n();
@@ -248,7 +252,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     try {
       const res = await fetch(apiUrl('/api/suggest-journal'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: aiRequestHeaders(),
         body: JSON.stringify({
           prompt,
           currentDate: new Date().toISOString().split('T')[0],
@@ -256,6 +260,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         }),
       });
       const data = await res.json();
+      if (data?.quota && onQuotaUpdate) {
+        onQuotaUpdate(data.quota);
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.error || t.contactErrGeneric);
       }
@@ -727,6 +734,57 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
             {mode === 'ai' && !editingEntry && (
               <div className="flex-1 overflow-y-auto px-5 pt-4 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-5">
+                {aiQuota && (
+                  <div
+                    className={`rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2 text-xs ${
+                      aiQuota.blockedReason
+                        ? 'border-[var(--app-clay-border)] bg-[var(--app-clay-bg)] text-[var(--app-clay)]'
+                        : 'border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-text-secondary)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-semibold truncate">
+                        {aiQuota.blockedReason === 'monthly'
+                          ? lang === 'en'
+                            ? `Monthly free AI limit reached (${aiQuota.monthlyLimit}/mo)`
+                            : lang === 'ko'
+                              ? `이번 달 무료 AI 한도 도달 (월 ${aiQuota.monthlyLimit}회)`
+                              : lang === 'zh'
+                                ? `本月免费 AI 额度已用完（${aiQuota.monthlyLimit}次/月）`
+                                : `今月の無料AI上限（月${aiQuota.monthlyLimit}回）に達しました`
+                          : aiQuota.blockedReason === 'daily'
+                            ? lang === 'en'
+                              ? `Today's free AI limit reached (${aiQuota.dailyLimit}/day)`
+                              : lang === 'ko'
+                                ? `오늘 무료 AI 한도 도달 (일 ${aiQuota.dailyLimit}회)`
+                                : lang === 'zh'
+                                  ? `今日免费 AI 额度已用完（${aiQuota.dailyLimit}次/日）`
+                                  : `本日の無料AI上限（1日${aiQuota.dailyLimit}回）に達しました`
+                            : lang === 'en'
+                              ? `Free AI left: ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit} today · ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit} this mo`
+                              : lang === 'ko'
+                                ? `무료 AI 잔여: 오늘 ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit}회 · 이번 달 ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit}회`
+                                : lang === 'zh'
+                                  ? `免费 AI 剩余：今日 ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit} 次 · 本月 ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit} 次`
+                                  : `無料AI 残り：本日 ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit}回 ・ 今月 ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit}回`}
+                      </span>
+                    </div>
+                    {aiQuota.blockedReason && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playFeedback('tap');
+                          setMode('manual');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border-strong)] text-[var(--app-text)] font-bold text-[11px] whitespace-nowrap shrink-0 tap-scale cursor-pointer"
+                      >
+                        {lang === 'en' ? 'Manual (Free)' : lang === 'ko' ? '수동 기장' : lang === 'zh' ? '手动记账' : '手動記帳へ'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <form onSubmit={handleAiAnalyze} className="space-y-4">
                   <div className="space-y-2">
                     <label htmlFor="qe-ai-prompt" className="block text-xs font-semibold text-[var(--app-text-secondary)]">
@@ -760,7 +818,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
                   <button
                     type="submit"
-                    disabled={isAiLoading || !prompt.trim()}
+                    disabled={isAiLoading || !prompt.trim() || Boolean(aiQuota?.blockedReason)}
                     className="w-full min-h-[50px] px-5 rounded-2xl bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-base flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed tap-scale cursor-pointer"
                   >
                     {isAiLoading ? (
@@ -913,14 +971,66 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
             {mode === 'file' && !editingEntry && (
               <div className="flex-1 overflow-y-auto px-5 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+32px)] space-y-4">
+                {aiQuota && (
+                  <div
+                    className={`rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2 text-xs ${
+                      aiQuota.blockedReason
+                        ? 'border-[var(--app-clay-border)] bg-[var(--app-clay-bg)] text-[var(--app-clay)]'
+                        : 'border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-text-secondary)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-semibold truncate">
+                        {aiQuota.blockedReason === 'monthly'
+                          ? lang === 'en'
+                            ? `Monthly free AI limit reached (${aiQuota.monthlyLimit}/mo)`
+                            : lang === 'ko'
+                              ? `이번 달 무료 AI 한도 도달 (월 ${aiQuota.monthlyLimit}회)`
+                              : lang === 'zh'
+                                ? `本月免费 AI 额度已用完（${aiQuota.monthlyLimit}次/月）`
+                                : `今月の無料AI上限（月${aiQuota.monthlyLimit}回）に達しました`
+                          : aiQuota.blockedReason === 'daily'
+                            ? lang === 'en'
+                              ? `Today's free AI limit reached (${aiQuota.dailyLimit}/day)`
+                              : lang === 'ko'
+                                ? `오늘 무료 AI 한도 도달 (일 ${aiQuota.dailyLimit}회)`
+                                : lang === 'zh'
+                                  ? `今日免费 AI 额度已用完（${aiQuota.dailyLimit}次/日）`
+                                  : `本日の無料AI上限（1日${aiQuota.dailyLimit}回）に達しました`
+                            : lang === 'en'
+                              ? `Free AI left: ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit} today · ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit} this mo`
+                              : lang === 'ko'
+                                ? `무료 AI 잔여: 오늘 ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit}회 · 이번 달 ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit}회`
+                                : lang === 'zh'
+                                  ? `免费 AI 剩余：今日 ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit} 次 · 本月 ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit} 次`
+                                  : `無料AI 残り：本日 ${aiQuota.dailyRemaining}/${aiQuota.dailyLimit}回 ・ 今月 ${aiQuota.monthlyRemaining}/${aiQuota.monthlyLimit}回`}
+                      </span>
+                    </div>
+                    {aiQuota.blockedReason && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playFeedback('tap');
+                          setMode('manual');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border-strong)] text-[var(--app-text)] font-bold text-[11px] whitespace-nowrap shrink-0 tap-scale cursor-pointer"
+                      >
+                        {lang === 'en' ? 'Manual (Free)' : lang === 'ko' ? '수동 기장' : lang === 'zh' ? '手动记账' : '手動記帳へ'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div
                   onClick={() => {
+                    if (aiQuota?.blockedReason) return;
                     playFeedback('tap');
                     onTriggerDocUpload();
                   }}
                   onDragOver={(e) => {
                     e.preventDefault();
-                    setIsDragging(true);
+                    if (!aiQuota?.blockedReason) setIsDragging(true);
                   }}
                   onDragLeave={(e) => {
                     e.preventDefault();
@@ -929,13 +1039,16 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                   onDrop={(e) => {
                     e.preventDefault();
                     setIsDragging(false);
+                    if (aiQuota?.blockedReason) return;
                     const file = e.dataTransfer.files?.[0];
                     if (file) onDropFile(file);
                   }}
-                  className={`min-h-[220px] p-6 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center text-center gap-3.5 cursor-pointer transition-colors tap-scale ${
-                    isDragging
-                      ? 'border-[var(--app-accent)] bg-[var(--app-surface-muted)]'
-                      : 'border-[var(--app-border-strong)] bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)]'
+                  className={`min-h-[220px] p-6 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center text-center gap-3.5 transition-colors ${
+                    aiQuota?.blockedReason
+                      ? 'opacity-50 cursor-not-allowed border-[var(--app-border)] bg-[var(--app-surface-subtle)]'
+                      : isDragging
+                        ? 'cursor-pointer tap-scale border-[var(--app-accent)] bg-[var(--app-surface-muted)]'
+                        : 'cursor-pointer tap-scale border-[var(--app-border-strong)] bg-[var(--app-surface-subtle)] hover:bg-[var(--app-surface-muted)]'
                   }`}
                 >
                   {isFileLoading ? (

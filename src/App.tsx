@@ -51,7 +51,7 @@ import {
 } from './utils/bookkeeping';
 import { getAccountBadgeTheme, getEntryVisualKind } from './utils/accountStyle';
 import { initAudioUnlock, loadUserSettings, playFeedback, saveUserSettings } from './utils/soundEngine';
-import { apiUrl } from './utils/api';
+import { apiUrl, aiRequestHeaders, fetchAiQuota, AiQuotaStatus } from './utils/api';
 import { loadStoredDocuments, saveStoredDocuments, prepareDocumentPayload } from './utils/documentStorage';
 import { SettingsSheet } from './components/SettingsSheet';
 import { TrashSheet, isTrashExpired } from './components/TrashSheet';
@@ -120,6 +120,8 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
       return false;
     }
   });
+
+  const [aiQuota, setAiQuota] = useState<AiQuotaStatus | null>(null);
 
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showTrashSheet, setShowTrashSheet] = useState(false);
@@ -361,6 +363,16 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     if (!docsHydratedRef.current) return;
     void saveStoredDocuments(storedDocs);
   }, [storedDocs]);
+
+  useEffect(() => {
+    let active = true;
+    fetchAiQuota().then((q) => {
+      if (active && q) setAiQuota(q);
+    });
+    return () => {
+      active = false;
+    };
+  }, [quickSheetOpen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -785,7 +797,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
         const res = await fetch(apiUrl('/api/parse-file-journal'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: aiRequestHeaders(),
           body: JSON.stringify({
             textData: extractedText,
             fileName,
@@ -794,6 +806,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           }),
         });
         const data = await res.json();
+        if (data?.quota) setAiQuota(data.quota);
         if (!res.ok || !data.success) {
           throw new Error(
             data.error ||
@@ -847,7 +860,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
 
         const res = await fetch(apiUrl('/api/parse-file-journal'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: aiRequestHeaders(),
           body: JSON.stringify({
             fileData: prepared.base64,
             mimeType: prepared.mimeType,
@@ -857,6 +870,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           }),
         });
         const data = await res.json();
+        if (data?.quota) setAiQuota(data.quota);
         if (!res.ok || !data.success) {
           throw new Error(
             data.error ||
@@ -3699,6 +3713,8 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           isFileLoading={isFileLoading}
           parsedFileName={parsedFileName}
           fileParseError={fileParseError}
+          aiQuota={aiQuota}
+          onQuotaUpdate={setAiQuota}
           onNotify={showToast}
         />
 
