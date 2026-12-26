@@ -1,0 +1,1590 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>KAKUTEI｜3月に泣かない、青色申告・複式簿記アプリ</title>
+    <meta
+      name="description"
+      content="個人事業主・フリーランスの青色申告（最大65万円控除）・白色申告に対応。レシート撮影・AI自動仕訳（無料枠つき）から損益計算書・貸借対照表・Excel出力までスマホひとつで完結する複式簿記アプリ『KAKUTEI』。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="KAKUTEI｜3月に泣かない、青色申告・複式簿記アプリ" />
+    <meta
+      property="og:description"
+      content="売上と経費を一行入れるだけ。レシート写真・PDFのAI自動仕訳から決算書・Excel出力まで、KAKUTEIが毎日きれいに整えます。"
+    />
+    <meta property="og:image" content="/play-feature-graphic-1024x500.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#223042" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #eef2f6;
+        --bg-elevated: #f7f9fb;
+        --surface: #ffffff;
+        --surface-muted: #e3e8ef;
+        --border: #dce2ea;
+        --border-strong: #c2cbd6;
+        --text: #141b24;
+        --text-secondary: #465466;
+        --text-muted: #6a788a;
+        --accent: #223042;
+        --accent-hover: #141b24;
+        --accent-text: #f8fafc;
+        --dark-bg: #182230;
+        --dark-surface: #223042;
+        --dark-border: #334359;
+        --dark-text: #f1f5f9;
+        --dark-muted: #94a3b8;
+        --sage: #1e6b56;
+        --sage-bg: #ecf7f3;
+        --sage-border: #bee0d5;
+        --clay: #b83b3b;
+        --clay-bg: #fdf1f1;
+        --slate: #2d5a87;
+        --slate-bg: #edf4fb;
+        --slate-border: #c1d7ed;
+        --ochre: #946224;
+        --ochre-bg: #fcf6ec;
+        --shadow-sm: 0 1px 2px rgba(20, 27, 36, 0.05), 0 4px 14px rgba(20, 27, 36, 0.04);
+        --shadow-md: 0 10px 30px rgba(20, 27, 36, 0.08), 0 2px 6px rgba(20, 27, 36, 0.04);
+        --radius-sm: 10px;
+        --radius-md: 16px;
+        --radius-lg: 22px;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Inter", "Noto Sans JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      .num {
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1, "zero" 0;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      button {
+        font-family: inherit;
+      }
+
+      .container {
+        width: 100%;
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+
+      /* ===== Header ===== */
+      .site-header {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(238, 242, 246, 0.86);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border-bottom: 1px solid rgba(220, 226, 234, 0.85);
+      }
+
+      .header-inner {
+        height: 68px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 800;
+        font-size: 1.08rem;
+        letter-spacing: 0.04em;
+        color: var(--text);
+      }
+
+      .brand-mark {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: var(--accent);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 2px 8px rgba(20, 27, 36, 0.16);
+        flex-shrink: 0;
+      }
+
+      .nav-links {
+        display: none;
+        align-items: center;
+        gap: 28px;
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .nav-links a {
+        transition: color 0.18s ease;
+      }
+
+      .nav-links a:hover {
+        color: var(--text);
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-weight: 700;
+        border-radius: 12px;
+        border: 1px solid transparent;
+        cursor: pointer;
+        transition: transform 0.15s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+        white-space: nowrap;
+      }
+
+      .btn:active {
+        transform: scale(0.98);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: var(--accent-text);
+        box-shadow: 0 4px 14px rgba(34, 48, 66, 0.18);
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+        box-shadow: 0 6px 20px rgba(20, 27, 36, 0.24);
+      }
+
+      .btn-secondary {
+        background: var(--surface);
+        color: var(--text);
+        border-color: var(--border-strong);
+      }
+
+      .btn-secondary:hover {
+        background: var(--bg-elevated);
+        border-color: var(--accent);
+      }
+
+      .btn-sm {
+        height: 40px;
+        padding: 0 16px;
+        font-size: 0.84rem;
+      }
+
+      .btn-lg {
+        height: 52px;
+        padding: 0 24px;
+        font-size: 0.96rem;
+      }
+
+      /* ===== Hero ===== */
+      .hero {
+        padding: 44px 0 56px;
+      }
+
+      .hero-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 36px;
+        align-items: center;
+      }
+
+      .eyebrow {
+        display: inline-block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--slate);
+        margin-bottom: 14px;
+      }
+
+      .hero h1 {
+        margin: 0 0 18px;
+        font-size: clamp(2.15rem, 6vw, 3.45rem);
+        line-height: 1.18;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: var(--text);
+      }
+
+      .hero h1 span {
+        color: var(--slate);
+      }
+
+      .hero-lead {
+        margin: 0 0 28px;
+        font-size: 1rem;
+        line-height: 1.85;
+        color: var(--text-secondary);
+        max-width: 500px;
+      }
+
+      .hero-cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .hero-cta .btn-lg {
+        flex: 1 1 180px;
+      }
+
+      .hero-note {
+        margin: 0;
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+      }
+
+      .hero-note span::before {
+        content: "✓";
+        color: var(--sage);
+        font-weight: 800;
+        margin-right: 5px;
+      }
+
+      /* ===== Interactive Ledger Preview Card ===== */
+      .ledger-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-md);
+        overflow: hidden;
+      }
+
+      .ledger-top {
+        padding: 16px 20px;
+        background: var(--bg-elevated);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .ledger-top-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .ledger-title {
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: var(--text);
+      }
+
+      .ledger-sub {
+        font-size: 0.72rem;
+        color: var(--text-muted);
+      }
+
+      .status-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--sage);
+        background: var(--sage-bg);
+        border: 1px solid var(--sage-border);
+        padding: 4px 10px;
+        border-radius: 999px;
+      }
+
+      .ledger-demo-bar {
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow-x: auto;
+      }
+
+      .demo-label {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--text-muted);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .demo-chip {
+        border: 1px solid var(--border-strong);
+        background: var(--bg-elevated);
+        color: var(--text-secondary);
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 6px 11px;
+        border-radius: 999px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all 0.15s ease;
+      }
+
+      .demo-chip:hover {
+        border-color: var(--accent);
+        color: var(--text);
+      }
+
+      .demo-chip.added {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .ledger-list {
+        list-style: none;
+        margin: 0;
+        padding: 6px 18px;
+      }
+
+      .ledger-row {
+        display: grid;
+        grid-template-columns: 46px 1fr auto;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--border);
+        transition: background-color 0.2s ease;
+      }
+
+      .ledger-row:last-child {
+        border-bottom: none;
+      }
+
+      .ledger-row.is-new {
+        animation: rowFadeIn 0.35s ease;
+      }
+
+      @keyframes rowFadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(-6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .row-date {
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
+      .row-main {
+        min-width: 0;
+      }
+
+      .row-accounts {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 2px;
+      }
+
+      .acct-badge {
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 6px;
+      }
+
+      .acct-sales {
+        background: var(--sage-bg);
+        color: var(--sage);
+      }
+
+      .acct-exp {
+        background: var(--slate-bg);
+        color: var(--slate);
+      }
+
+      .acct-pay {
+        background: var(--surface-muted);
+        color: var(--text-secondary);
+      }
+
+      .row-arrow {
+        font-size: 0.72rem;
+        color: var(--text-muted);
+      }
+
+      .row-desc {
+        font-size: 0.78rem;
+        color: var(--text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .row-amount {
+        font-size: 0.94rem;
+        font-weight: 700;
+        text-align: right;
+      }
+
+      .row-amount.plus {
+        color: var(--sage);
+      }
+
+      .row-amount.minus {
+        color: var(--text);
+      }
+
+      .ledger-footer {
+        padding: 14px 20px;
+        background: var(--bg-elevated);
+        border-top: 1px solid var(--border);
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .ledger-footer-label {
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
+      .ledger-footer-val {
+        font-size: 1.2rem;
+        font-weight: 800;
+        color: var(--text);
+      }
+
+      /* ===== Ticker Band ===== */
+      .ticker-band {
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        overflow: hidden;
+        padding: 14px 0;
+      }
+
+      .ticker-track {
+        display: flex;
+        width: max-content;
+        gap: 28px;
+        animation: tickerMove 34s linear infinite;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .ticker-track span.sep {
+        color: var(--border-strong);
+      }
+
+      @keyframes tickerMove {
+        0% {
+          transform: translateX(0);
+        }
+        100% {
+          transform: translateX(-50%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .ticker-track {
+          animation: none;
+        }
+      }
+
+      /* ===== Sections ===== */
+      section.section {
+        padding: 76px 0;
+      }
+
+      section.section-alt {
+        background: var(--bg-elevated);
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .section-head {
+        max-width: 620px;
+        margin-bottom: 44px;
+      }
+
+      .section-kicker {
+        font-size: 0.76rem;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--slate);
+        margin: 0 0 10px;
+      }
+
+      .section-title {
+        margin: 0 0 14px;
+        font-size: clamp(1.65rem, 4vw, 2.35rem);
+        line-height: 1.25;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        color: var(--text);
+      }
+
+      .section-desc {
+        margin: 0;
+        font-size: 0.96rem;
+        color: var(--text-secondary);
+      }
+
+      /* ===== Feature Grid (3 Cards) ===== */
+      .feature-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+
+      .feature-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 28px 24px;
+        box-shadow: var(--shadow-sm);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .feature-num {
+        font-size: 0.76rem;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        color: var(--text-muted);
+      }
+
+      .feature-visual {
+        background: var(--bg-elevated);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+        font-size: 0.8rem;
+      }
+
+      .fv-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .fv-sub {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px dashed var(--border-strong);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 0.75rem;
+        color: var(--text-secondary);
+      }
+
+      .fv-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .fv-pill {
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        color: var(--text-secondary);
+      }
+
+      .fv-pill.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .feature-card h3 {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 800;
+        letter-spacing: -0.015em;
+        color: var(--text);
+      }
+
+      .feature-card p {
+        margin: 0;
+        font-size: 0.9rem;
+        color: var(--text-secondary);
+        line-height: 1.75;
+      }
+
+      /* ===== Flow Steps ===== */
+      .flow-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 18px;
+      }
+
+      .flow-step {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 26px 24px;
+        position: relative;
+      }
+
+      .flow-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.76rem;
+        font-weight: 800;
+        color: var(--slate);
+        margin-bottom: 10px;
+      }
+
+      .flow-step h3 {
+        margin: 0 0 10px;
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: var(--text);
+      }
+
+      .flow-step p {
+        margin: 0;
+        font-size: 0.9rem;
+        color: var(--text-secondary);
+      }
+
+      /* ===== Pricing / Free Tier Transparency ===== */
+      .pricing-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+
+      .plan-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: 28px 24px;
+        box-shadow: var(--shadow-sm);
+      }
+
+      .plan-card.plan-ai {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--dark-text);
+      }
+
+      .plan-tag {
+        display: inline-block;
+        font-size: 0.74rem;
+        font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--bg);
+        color: var(--text-secondary);
+        margin-bottom: 14px;
+      }
+
+      .plan-ai .plan-tag {
+        background: rgba(255, 255, 255, 0.12);
+        color: #e2e8f0;
+      }
+
+      .plan-price {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+
+      .plan-price strong {
+        font-size: 2rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+
+      .plan-price span {
+        font-size: 0.86rem;
+        color: var(--text-muted);
+      }
+
+      .plan-ai .plan-price span {
+        color: var(--dark-muted);
+      }
+
+      .plan-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font-size: 0.9rem;
+      }
+
+      .plan-list li {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        color: var(--text-secondary);
+      }
+
+      .plan-ai .plan-list li {
+        color: #dce5f0;
+      }
+
+      .plan-list li::before {
+        content: "✓";
+        font-weight: 800;
+        color: var(--sage);
+        flex-shrink: 0;
+      }
+
+      .plan-ai .plan-list li::before {
+        color: #7ee2be;
+      }
+
+      /* ===== Closing CTA (Cool Slate Dark) ===== */
+      .closing-section {
+        background: var(--dark-bg);
+        color: var(--dark-text);
+        padding: 84px 0;
+      }
+
+      .closing-inner {
+        max-width: 720px;
+        margin: 0 auto;
+        text-align: center;
+      }
+
+      .closing-mark {
+        width: 52px;
+        height: 52px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 22px;
+      }
+
+      .closing-inner h2 {
+        margin: 0 0 16px;
+        font-size: clamp(1.85rem, 5vw, 2.85rem);
+        line-height: 1.25;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+      }
+
+      .closing-inner p {
+        margin: 0 0 32px;
+        font-size: 0.98rem;
+        color: var(--dark-muted);
+      }
+
+      .closing-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+      }
+
+      .btn-light {
+        background: #ffffff;
+        color: var(--text);
+      }
+
+      .btn-light:hover {
+        background: #eef2f6;
+      }
+
+      .btn-dark-outline {
+        background: transparent;
+        color: var(--dark-text);
+        border-color: var(--dark-border);
+      }
+
+      .btn-dark-outline:hover {
+        background: rgba(255, 255, 255, 0.08);
+        border-color: #64748b;
+      }
+
+      /* Inline Android release notification form */
+      .notify-box {
+        margin: 28px auto 0;
+        max-width: 480px;
+        background: var(--dark-surface);
+        border: 1px solid var(--dark-border);
+        border-radius: var(--radius-md);
+        padding: 20px;
+        text-align: left;
+        display: none;
+      }
+
+      .notify-box.open {
+        display: block;
+      }
+
+      .notify-box label {
+        display: block;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #cbd5e1;
+        margin-bottom: 8px;
+      }
+
+      .notify-row {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .notify-row input {
+        height: 46px;
+        padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid var(--dark-border);
+        background: #141b24;
+        color: #ffffff;
+        font-size: 0.94rem;
+        outline: none;
+      }
+
+      .notify-row input:focus {
+        border-color: #94a3b8;
+      }
+
+      .notify-msg {
+        margin-top: 10px;
+        font-size: 0.82rem;
+        color: #7ee2be;
+      }
+
+      .notify-msg.error {
+        color: #fca5a5;
+      }
+
+      /* ===== Footer ===== */
+      .site-footer {
+        background: #111822;
+        color: var(--dark-muted);
+        border-top: 1px solid var(--dark-border);
+        padding: 36px 0 44px;
+        font-size: 0.8rem;
+      }
+
+      .footer-top {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        padding-bottom: 20px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        margin-bottom: 18px;
+      }
+
+      .footer-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        font-weight: 600;
+      }
+
+      .footer-links a:hover {
+        color: #ffffff;
+      }
+
+      .footer-disclaimer {
+        margin: 0;
+        line-height: 1.75;
+        color: #7c8ca1;
+      }
+
+      /* ===== Responsive Breakpoints ===== */
+      @media (min-width: 640px) {
+        .notify-row {
+          flex-direction: row;
+        }
+        .notify-row input {
+          flex: 1;
+        }
+        .hero-cta .btn-lg {
+          flex: 0 0 auto;
+        }
+      }
+
+      @media (min-width: 768px) {
+        .nav-links {
+          display: flex;
+        }
+        .hero {
+          padding: 68px 0 80px;
+        }
+        .feature-grid {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .flow-grid {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .pricing-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .footer-top {
+          flex-direction: row;
+          align-items: center;
+          justify-content: space-between;
+        }
+      }
+
+      @media (min-width: 960px) {
+        .hero-grid {
+          grid-template-columns: 1.05fr 0.95fr;
+          gap: 48px;
+        }
+      }
+    </style>
+  </head>
+  <body id="top">
+    <!-- Header -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#top" class="brand" aria-label="KAKUTEI トップへ">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 64 64" fill="none">
+              <path
+                d="M16 12H46C49.31 12 52 14.69 52 18V40L40 52H18C14.69 52 12 49.31 12 46V16C12 13.79 13.79 12 16 12Z"
+                stroke="#F8FAFC"
+                stroke-width="4.2"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M40 51.5V41.5C40 40.67 40.67 40 41.5 40H51.5"
+                stroke="#F8FAFC"
+                stroke-width="3.8"
+                stroke-linejoin="round"
+              />
+              <path d="M22 19V45" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round" />
+              <path d="M41.5 19L23.5 34" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round" />
+              <path d="M29.2 29.5L40 42.5" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span>KAKUTEI</span>
+        </a>
+
+        <nav class="nav-links" aria-label="ページ内メニュー">
+          <a href="#features">特長</a>
+          <a href="#flow">使い方</a>
+          <a href="#pricing">料金・無料AI枠</a>
+          <a href="/privacy.html">プライバシー</a>
+        </nav>
+
+        <div class="header-actions">
+          <a href="/" class="btn btn-primary btn-sm">無料で試す</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div>
+            <span class="eyebrow">青色申告・白色申告対応 複式簿記アプリ</span>
+            <h1>
+              3月に泣かない、<br />
+              <span>青色申告。</span>
+            </h1>
+            <p class="hero-lead">
+              売上と経費を、その場で一行入れるだけ。レシート写真や請求書PDFのAI自動仕訳から、総勘定元帳・損益計算書・貸借対照表・Excel出力まで、KAKUTEIが毎日きれいに整えます。
+            </p>
+
+            <div class="hero-cta">
+              <a href="/" class="btn btn-primary btn-lg">今すぐ無料で試す</a>
+              <a href="#flow" class="btn btn-secondary btn-lg">仕組みを見る</a>
+            </div>
+
+            <p class="hero-note">
+              <span>アカウント登録不要</span>
+              <span>端末内ローカル保存</span>
+              <span>無料AI枠つき</span>
+              <span>4言語・5色テーマ</span>
+            </p>
+          </div>
+
+          <!-- Interactive Live Ledger Demo -->
+          <div class="ledger-card" aria-label="KAKUTEI 仕訳プレビュー">
+            <div class="ledger-top">
+              <div class="ledger-top-left">
+                <div>
+                  <div class="ledger-title">2026年度 仕訳帳プレビュー</div>
+                  <div class="ledger-sub">下の取引をタップして追加を試せます</div>
+                </div>
+              </div>
+              <span class="status-tag">貸借一致 ✓</span>
+            </div>
+
+            <div class="ledger-demo-bar" role="group" aria-label="サンプル仕訳を追加">
+              <span class="demo-label">＋ 体験追加:</span>
+              <button
+                type="button"
+                class="demo-chip"
+                data-demo-id="coffee"
+                data-date="06/20"
+                data-debit="会議費"
+                data-credit="現金"
+                data-desc="スタバ打合せ（AI自動仕訳）"
+                data-amount="-1320"
+                data-kind="exp"
+              >
+                会議費 ¥1,320
+              </button>
+              <button
+                type="button"
+                class="demo-chip"
+                data-demo-id="usb"
+                data-date="06/22"
+                data-debit="消耗品費"
+                data-credit="未払金"
+                data-desc="Amazon USBケーブル（クレカ）"
+                data-amount="-2480"
+                data-kind="exp"
+              >
+                消耗品費 ¥2,480
+              </button>
+              <button
+                type="button"
+                class="demo-chip"
+                data-demo-id="design"
+                data-date="06/25"
+                data-debit="普通預金"
+                data-credit="売上"
+                data-desc="LPデザイン制作 売上入金"
+                data-amount="120000"
+                data-kind="sales"
+              >
+                売上 +¥120,000
+              </button>
+            </div>
+
+            <ul class="ledger-list" id="lp-ledger-list">
+              <li class="ledger-row">
+                <span class="row-date num">04/03</span>
+                <div class="row-main">
+                  <div class="row-accounts">
+                    <span class="acct-badge acct-pay">普通預金</span>
+                    <span class="row-arrow">→</span>
+                    <span class="acct-badge acct-sales">売上</span>
+                  </div>
+                  <div class="row-desc">Webデザイン制作（4月分）</div>
+                </div>
+                <span class="row-amount plus num">+¥220,000</span>
+              </li>
+              <li class="ledger-row">
+                <span class="row-date num">04/08</span>
+                <div class="row-main">
+                  <div class="row-accounts">
+                    <span class="acct-badge acct-exp">通信費</span>
+                    <span class="row-arrow">→</span>
+                    <span class="acct-badge acct-pay">未払金</span>
+                  </div>
+                  <div class="row-desc">クラウドサーバー・ドメイン代</div>
+                </div>
+                <span class="row-amount minus num">-¥1,650</span>
+              </li>
+              <li class="ledger-row">
+                <span class="row-date num">04/12</span>
+                <div class="row-main">
+                  <div class="row-accounts">
+                    <span class="acct-badge acct-exp">旅費交通費</span>
+                    <span class="row-arrow">→</span>
+                    <span class="acct-badge acct-pay">現金</span>
+                  </div>
+                  <div class="row-desc">クライアント打合せ 往復電車代</div>
+                </div>
+                <span class="row-amount minus num">-¥640</span>
+              </li>
+              <li class="ledger-row">
+                <span class="row-date num">04/15</span>
+                <div class="row-main">
+                  <div class="row-accounts">
+                    <span class="acct-badge acct-pay">普通預金</span>
+                    <span class="row-arrow">→</span>
+                    <span class="acct-badge acct-sales">売上</span>
+                  </div>
+                  <div class="row-desc">ロゴデザイン制作 売上入金</div>
+                </div>
+                <span class="row-amount plus num">+¥88,000</span>
+              </li>
+            </ul>
+
+            <div class="ledger-footer">
+              <span class="ledger-footer-label">差引 収支（P/L リアルタイム連動）</span>
+              <span class="ledger-footer-val num" id="lp-ledger-total">+¥305,710</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Ticker -->
+      <div class="ticker-band" aria-hidden="true">
+        <div class="ticker-track">
+          <span>売上</span><span class="sep">／</span>
+          <span>消耗品費</span><span class="sep">／</span>
+          <span>通信費</span><span class="sep">／</span>
+          <span>地代家賃</span><span class="sep">／</span>
+          <span>旅費交通費</span><span class="sep">／</span>
+          <span>会議費</span><span class="sep">／</span>
+          <span>外注費</span><span class="sep">／</span>
+          <span>広告宣伝費</span><span class="sep">／</span>
+          <span>減価償却費</span><span class="sep">／</span>
+          <span>事業主貸</span><span class="sep">／</span>
+          <span>入力 → AI仕訳 → 総勘定元帳 → 損益計算書 → 貸借対照表 → 確定申告</span><span class="sep">／</span>
+          <span>売上</span><span class="sep">／</span>
+          <span>消耗品費</span><span class="sep">／</span>
+          <span>通信費</span><span class="sep">／</span>
+          <span>地代家賃</span><span class="sep">／</span>
+          <span>旅費交通費</span><span class="sep">／</span>
+          <span>会議費</span><span class="sep">／</span>
+          <span>外注費</span><span class="sep">／</span>
+          <span>広告宣伝費</span><span class="sep">／</span>
+          <span>減価償却費</span><span class="sep">／</span>
+          <span>事業主貸</span><span class="sep">／</span>
+          <span>入力 → AI仕訳 → 総勘定元帳 → 損益計算書 → 貸借対照表 → 確定申告</span><span class="sep">／</span>
+        </div>
+      </div>
+
+      <!-- Features -->
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Features</p>
+            <h2 class="section-title">記帳の面倒を、3つ消す。</h2>
+            <p class="section-desc">
+              帳簿づけが続かない理由は「手間」「迷い」「先延ばし」。KAKUTEIは、その3つを順番に取り除きます。
+            </p>
+          </div>
+
+          <div class="feature-grid">
+            <article class="feature-card">
+              <span class="feature-num num">01</span>
+              <div class="feature-visual">
+                <div class="fv-line">
+                  <span>「スタバで打合せ 1,320円 現金」</span>
+                </div>
+                <div class="fv-sub">
+                  <span>借方：<strong>会議費</strong></span>
+                  <span>貸方：<strong>現金</strong></span>
+                  <span class="num"><strong>¥1,320</strong></span>
+                </div>
+              </div>
+              <h3>入力は、一行でいい。</h3>
+              <p>
+                メモ文をそのまま書くか、領収書写真・請求書PDF・Excelを読み込むだけ。日付・金額・借方・貸方の複式仕訳をAIが自動で組み立てます。
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-num num">02</span>
+              <div class="feature-visual">
+                <div class="fv-line">
+                  <span>「サーバー代の勘定科目は？」</span>
+                </div>
+                <div class="fv-pills">
+                  <span class="fv-pill active">通信費</span>
+                  <span class="fv-pill">消耗品費</span>
+                  <span class="fv-pill">支払手数料</span>
+                </div>
+              </div>
+              <h3>科目で、迷わない。</h3>
+              <p>
+                青色・白色申告でよく使う勘定科目をわかりやすく分類。プリセット入力やAIの選定理由コメントで、簿記が初めてでも迷わず記録できます。
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-num num">03</span>
+              <div class="feature-visual">
+                <div class="fv-line">
+                  <span>売上 − 経費 ＝ 所得金額</span>
+                </div>
+                <div class="fv-sub">
+                  <span>仕訳帳・元帳・P/L・B/S</span>
+                  <span style="color: var(--sage); font-weight: 700">貸借一致 ✓</span>
+                </div>
+              </div>
+              <h3>帳簿は、勝手に育つ。</h3>
+              <p>
+                日々の記帳から、総勘定元帳・売上帳・経費帳・損益計算書・貸借対照表・収支グラフを自動集計。貸借にズレがあれば原因箇所までお知らせします。
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Flow -->
+      <section id="flow" class="section section-alt">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Flow</p>
+            <h2 class="section-title">入力から申告まで、一本道。</h2>
+            <p class="section-desc">
+              毎日のちょっとした習慣だけで、確定申告シーズンに慌てない帳簿が自然と仕上がります。
+            </p>
+          </div>
+
+          <div class="flow-grid">
+            <article class="flow-step">
+              <div class="flow-meta num">STEP 01 ・ 毎日</div>
+              <h3>入れる</h3>
+              <p>
+                売上や経費を気づいたときに右下「＋」ボタンから一行入力、またはレシートを撮影。消費税10%・8%の税抜2行分離にも対応しています。
+              </p>
+            </article>
+
+            <article class="flow-step">
+              <div class="flow-meta num">STEP 02 ・ 月末</div>
+              <h3>見直す</h3>
+              <p>
+                月別・累計の収支グラフや貸借チェックで、科目の入れ違いや入力漏れを数分で確認。スワイプ削除や複数選択で整理も軽快です。
+              </p>
+            </article>
+
+            <article class="flow-step">
+              <div class="flow-meta num">STEP 03 ・ 2〜3月</div>
+              <h3>書き出す</h3>
+              <p>
+                65万円控除対応の決算書・総勘定元帳を、Excelブック・CSV・印刷用帳簿・JSONバックアップとして一括出力。翌年度への繰越もワンタップです。
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pricing / Free AI Quota -->
+      <section id="pricing" class="section">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Pricing</p>
+            <h2 class="section-title">基本はずっと無料。AIも無料で試せる。</h2>
+            <p class="section-desc">
+              まずはアカウント登録なし・完全無料で始められます。帳簿データはあなたの端末内に保存されるため安心です。
+            </p>
+          </div>
+
+          <div class="pricing-grid">
+            <div class="plan-card">
+              <span class="plan-tag">基本の複式簿記・帳簿出力</span>
+              <div class="plan-price">
+                <strong class="num">¥0</strong>
+                <span>／ 回数無制限・ずっと無料</span>
+              </div>
+              <ul class="plan-list">
+                <li>仕訳帳・総勘定元帳・売上帳・経費帳の自動集計</li>
+                <li>青色申告（最大65万円控除）・白色申告のP/L・B/S算出</li>
+                <li>消費税10%・8%の自動分離＆翌年度への残高繰越</li>
+                <li>Excel（全帳簿入り）・CSV・印刷用・JSONバックアップ出力</li>
+                <li>5色テーマ（クールグレー含む）・4言語（日/英/韓/中）対応</li>
+              </ul>
+            </div>
+
+            <div class="plan-card plan-ai">
+              <span class="plan-tag">無料AIアシスト枠（ログイン不要）</span>
+              <div class="plan-price">
+                <strong class="num">1日5回・月20回</strong>
+                <span>まで無料</span>
+              </div>
+              <ul class="plan-list">
+                <li>日常のメモ文から複式簿記の仕訳をAIが自動提案</li>
+                <li>領収書写真・請求書PDF・Excel/CSV明細からAI自動抽出</li>
+                <li>レシート画像は端末内で自動圧縮して高速スキャン＆保管</li>
+                <li>毎日0時・毎月1日（日本時間）に無料枠が自動リセット</li>
+                <li>上限に達しても手入力の記帳はずっと無制限で使えます</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Closing CTA -->
+      <section id="cta" class="closing-section">
+        <div class="container closing-inner">
+          <div class="closing-mark" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 64 64" fill="none">
+              <path
+                d="M16 12H46C49.31 12 52 14.69 52 18V40L40 52H18C14.69 52 12 49.31 12 46V16C12 13.79 13.79 12 16 12Z"
+                stroke="#F8FAFC"
+                stroke-width="4"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M40 51.5V41.5C40 40.67 40.67 40 41.5 40H51.5"
+                stroke="#F8FAFC"
+                stroke-width="3.6"
+                stroke-linejoin="round"
+              />
+              <path d="M22 19V45" stroke="#F8FAFC" stroke-width="4.4" stroke-linecap="round" />
+              <path d="M41.5 19L23.5 34" stroke="#F8FAFC" stroke-width="4.4" stroke-linecap="round" />
+              <path d="M29.2 29.5L40 42.5" stroke="#F8FAFC" stroke-width="4.4" stroke-linecap="round" />
+            </svg>
+          </div>
+          <h2>
+            次の3/15は、<br />
+            ゆっくりコーヒーを。
+          </h2>
+          <p>
+            Web版は今すぐブラウザで無料体験できます。Android版（Google Play）も公開準備中です。
+          </p>
+
+          <div class="closing-actions">
+            <a href="/" class="btn btn-light btn-lg">Web版を今すぐ無料で開く</a>
+            <button type="button" id="toggle-notify-btn" class="btn btn-dark-outline btn-lg">
+              Android版の公開通知を受け取る
+            </button>
+          </div>
+
+          <form id="notify-form" class="notify-box" novalidate>
+            <label for="notify-email">メールアドレス（Google Play 公開時にお知らせします）</label>
+            <div class="notify-row">
+              <input
+                id="notify-email"
+                type="email"
+                required
+                placeholder="you@example.com"
+                autocomplete="email"
+              />
+              <button type="submit" id="notify-submit" class="btn btn-light btn-sm" style="height: 46px">
+                通知を登録
+              </button>
+            </div>
+            <div id="notify-status" class="notify-msg" role="status" aria-live="polite"></div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-top">
+          <div class="brand" style="color: #f1f5f9">
+            <span class="brand-mark" style="background: #223042" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 64 64" fill="none">
+                <path
+                  d="M16 12H46C49.31 12 52 14.69 52 18V40L40 52H18C14.69 52 12 49.31 12 46V16C12 13.79 13.79 12 16 12Z"
+                  stroke="#F8FAFC"
+                  stroke-width="4.2"
+                  stroke-linejoin="round"
+                />
+                <path d="M22 19V45" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round" />
+                <path d="M41.5 19L23.5 34" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round" />
+                <path d="M29.2 29.5L40 42.5" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span>KAKUTEI</span>
+          </div>
+
+          <div class="footer-links">
+            <a href="/">アプリを開く</a>
+            <a href="/privacy.html">プライバシーポリシー・免責事項</a>
+            <a href="#pricing">料金・無料AI枠</a>
+          </div>
+        </div>
+
+        <p class="footer-disclaimer">
+          ※本アプリ「KAKUTEI」は、個人事業主・フリーランスの記帳作業を支援する独立した民間アプリであり、国税庁・税務署・e-Tax 等の政府機関が提供・承認・提携する公式アプリではありません。税務上の判断が必要な場合は、管轄の税務署または税理士にご確認ください。<br />
+          &copy; 2026 KAKUTEI
+        </p>
+      </div>
+    </footer>
+
+    <script>
+      // 1. Interactive Hero Ledger Demo (try adding entries and watch net balance update live)
+      (function () {
+        const list = document.getElementById("lp-ledger-list");
+        const totalEl = document.getElementById("lp-ledger-total");
+        const buttons = document.querySelectorAll(".demo-chip");
+        let total = 305710;
+        const addedSet = new Set();
+
+        function renderTotal() {
+          const sign = total >= 0 ? "+" : "-";
+          totalEl.textContent = sign + "¥" + Math.abs(total).toLocaleString("ja-JP");
+          totalEl.style.color = total >= 0 ? "var(--sage)" : "var(--clay)";
+        }
+        renderTotal();
+
+        buttons.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.dataset.demoId;
+            const amount = Number(btn.dataset.amount || 0);
+            if (addedSet.has(id)) {
+              const existing = list.querySelector('[data-row-id="' + id + '"]');
+              if (existing) existing.remove();
+              addedSet.delete(id);
+              btn.classList.remove("added");
+              total -= amount;
+              renderTotal();
+              return;
+            }
+
+            const isSales = btn.dataset.kind === "sales";
+            const li = document.createElement("li");
+            li.className = "ledger-row is-new";
+            li.dataset.rowId = id;
+            const leftBadge = isSales ? "acct-pay" : "acct-exp";
+            const rightBadge = isSales ? "acct-sales" : "acct-pay";
+            const amountStr = (amount >= 0 ? "+¥" : "-¥") + Math.abs(amount).toLocaleString("ja-JP");
+            li.innerHTML =
+              '<span class="row-date num">' +
+              btn.dataset.date +
+              "</span>" +
+              '<div class="row-main">' +
+              '<div class="row-accounts">' +
+              '<span class="acct-badge ' +
+              leftBadge +
+              '">' +
+              btn.dataset.debit +
+              "</span>" +
+              '<span class="row-arrow">→</span>' +
+              '<span class="acct-badge ' +
+              rightBadge +
+              '">' +
+              btn.dataset.credit +
+              "</span>" +
+              "</div>" +
+              '<div class="row-desc">' +
+              btn.dataset.desc +
+              "</div>" +
+              "</div>" +
+              '<span class="row-amount ' +
+              (amount >= 0 ? "plus" : "minus") +
+              ' num">' +
+              amountStr +
+              "</span>";
+
+            list.prepend(li);
+            addedSet.add(id);
+            btn.classList.add("added");
+            total += amount;
+            renderTotal();
+          });
+        });
+      })();
+
+      // 2. Working Android release notification signup (backed by /api/contact when hosted)
+      (function () {
+        const toggleBtn = document.getElementById("toggle-notify-btn");
+        const form = document.getElementById("notify-form");
+        const emailInput = document.getElementById("notify-email");
+        const submitBtn = document.getElementById("notify-submit");
+        const statusEl = document.getElementById("notify-status");
+
+        toggleBtn.addEventListener("click", () => {
+          form.classList.toggle("open");
+          if (form.classList.contains("open")) {
+            emailInput.focus();
+          }
+        });
+
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const email = emailInput.value.trim();
+          statusEl.className = "notify-msg";
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+            statusEl.classList.add("error");
+            statusEl.textContent = "有効なメールアドレスを入力してください。";
+            return;
+          }
+
+          submitBtn.disabled = true;
+          submitBtn.textContent = "送信中...";
+
+          try {
+            const res = await fetch("/api/contact", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: "LP公開通知登録",
+                email,
+                category: "request",
+                message: "Android版（Google Play）公開通知の受け取りを希望します。",
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+              statusEl.textContent = "ご登録ありがとうございます！（受付番号: " + (data.referenceId || "OK") + "）";
+              emailInput.value = "";
+            } else {
+              throw new Error(data.error || "送信に失敗しました。");
+            }
+          } catch (err) {
+            statusEl.classList.add("error");
+            statusEl.textContent =
+              location.protocol === "file:"
+                ? "プレビュー環境のため送信はシミュレーション表示です（本番公開後に自動受付されます）。"
+                : err.message || "送信に失敗しました。しばらくして再度お試しください。";
+          } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "通知を登録";
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
