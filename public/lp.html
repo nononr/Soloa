@@ -709,63 +709,105 @@
         color: var(--text-secondary);
       }
 
-      /* ===== Pricing / Free Tier Transparency ===== */
-      .pricing-grid {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 20px;
-      }
-
-      .plan-card {
+      /* ===== Pricing (Single Unified Free Card) ===== */
+      .single-plan-card {
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: var(--radius-lg);
-        padding: 28px 24px;
         box-shadow: var(--shadow-sm);
+        overflow: hidden;
       }
 
-      .plan-card.plan-ai {
+      .single-plan-top {
+        padding: 26px 24px;
         background: var(--accent);
-        border-color: var(--accent);
         color: var(--dark-text);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
       }
 
-      .plan-tag {
-        display: inline-block;
+      .single-plan-kicker {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #cbd5e1;
+        margin-bottom: 4px;
+      }
+
+      .single-plan-heading {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 800;
+        color: #ffffff;
+      }
+
+      .single-plan-price {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+
+      .single-plan-price strong {
+        font-size: 2.3rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: #ffffff;
+        line-height: 1;
+      }
+
+      .single-plan-price span {
+        font-size: 0.84rem;
+        color: #cbd5e1;
+      }
+
+      .single-plan-body {
+        display: grid;
+        grid-template-columns: 1fr;
+      }
+
+      .plan-col {
+        padding: 24px;
+      }
+
+      .plan-col + .plan-col {
+        border-top: 1px solid var(--border);
+        background: var(--bg-elevated);
+      }
+
+      .plan-col-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      .plan-col-title {
+        font-size: 0.96rem;
+        font-weight: 800;
+        color: var(--text);
+      }
+
+      .plan-limit-badge {
         font-size: 0.74rem;
         font-weight: 700;
         padding: 4px 10px;
         border-radius: 999px;
-        background: var(--bg);
-        color: var(--text-secondary);
-        margin-bottom: 14px;
+        white-space: nowrap;
       }
 
-      .plan-ai .plan-tag {
-        background: rgba(255, 255, 255, 0.12);
-        color: #e2e8f0;
+      .plan-limit-badge.unlimited {
+        background: var(--sage-bg);
+        color: var(--sage);
+        border: 1px solid var(--sage-border);
       }
 
-      .plan-price {
-        display: flex;
-        align-items: baseline;
-        gap: 8px;
-        margin-bottom: 14px;
-      }
-
-      .plan-price strong {
-        font-size: 2rem;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-      }
-
-      .plan-price span {
-        font-size: 0.86rem;
-        color: var(--text-muted);
-      }
-
-      .plan-ai .plan-price span {
-        color: var(--dark-muted);
+      .plan-limit-badge.ai {
+        background: var(--slate-bg);
+        color: var(--slate);
+        border: 1px solid var(--slate-border);
       }
 
       .plan-list {
@@ -774,19 +816,15 @@
         padding: 0;
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        font-size: 0.9rem;
+        gap: 9px;
+        font-size: 0.88rem;
       }
 
       .plan-list li {
         display: flex;
         align-items: flex-start;
-        gap: 10px;
+        gap: 9px;
         color: var(--text-secondary);
-      }
-
-      .plan-ai .plan-list li {
-        color: #dce5f0;
       }
 
       .plan-list li::before {
@@ -794,10 +832,6 @@
         font-weight: 800;
         color: var(--sage);
         flex-shrink: 0;
-      }
-
-      .plan-ai .plan-list li::before {
-        color: #7ee2be;
       }
 
       /* ===== Closing CTA (Cool Slate Dark) ===== */
@@ -982,8 +1016,12 @@
         .flow-grid {
           grid-template-columns: repeat(3, 1fr);
         }
-        .pricing-grid {
+        .single-plan-body {
           grid-template-columns: repeat(2, 1fr);
+        }
+        .plan-col + .plan-col {
+          border-top: none;
+          border-left: 1px solid var(--border);
         }
         .footer-top {
           flex-direction: row;
@@ -1316,46 +1354,56 @@
         </div>
       </section>
 
-      <!-- Pricing / Free AI Quota -->
+      <!-- Pricing (Single Unified Free Card) -->
       <section id="pricing" class="section">
         <div class="container">
           <div class="section-head">
             <p class="section-kicker">Pricing</p>
-            <h2 class="section-title">基本はずっと無料。AIも無料で試せる。</h2>
+            <h2 class="section-title">完全無料で、今すぐ始められる。</h2>
             <p class="section-desc">
-              まずはアカウント登録なし・完全無料で始められます。帳簿データはあなたの端末内に保存されるため安心です。
+              プラン選択やアカウント登録は不要です。日々の複式簿記は回数無制限、AI仕訳も無料枠の範囲内でそのまま使えます。
             </p>
           </div>
 
-          <div class="pricing-grid">
-            <div class="plan-card">
-              <span class="plan-tag">基本の複式簿記・帳簿出力</span>
-              <div class="plan-price">
-                <strong class="num">¥0</strong>
-                <span>／ 回数無制限・ずっと無料</span>
+          <div class="single-plan-card">
+            <div class="single-plan-top">
+              <div>
+                <div class="single-plan-kicker">アカウント登録不要 ・ 端末内ローカル保存</div>
+                <h3 class="single-plan-heading">KAKUTEI フリープラン（全機能利用可）</h3>
               </div>
-              <ul class="plan-list">
-                <li>仕訳帳・総勘定元帳・売上帳・経費帳の自動集計</li>
-                <li>青色申告（最大65万円控除）・白色申告のP/L・B/S算出</li>
-                <li>消費税10%・8%の自動分離＆翌年度への残高繰越</li>
-                <li>Excel（全帳簿入り）・CSV・印刷用・JSONバックアップ出力</li>
-                <li>5色テーマ（クールグレー含む）・4言語（日/英/韓/中）対応</li>
-              </ul>
+              <div class="single-plan-price">
+                <strong class="num">¥0</strong>
+                <span>／ 月額・初期費用なし</span>
+              </div>
             </div>
 
-            <div class="plan-card plan-ai">
-              <span class="plan-tag">無料AIアシスト枠（ログイン不要）</span>
-              <div class="plan-price">
-                <strong class="num">1日5回・月20回</strong>
-                <span>まで無料</span>
+            <div class="single-plan-body">
+              <div class="plan-col">
+                <div class="plan-col-head">
+                  <span class="plan-col-title">複式簿記・決算書・出力</span>
+                  <span class="plan-limit-badge unlimited">回数無制限</span>
+                </div>
+                <ul class="plan-list">
+                  <li>仕訳帳・総勘定元帳・売上帳・経費帳・P/L・B/Sの自動集計</li>
+                  <li>青色申告（最大65万円控除）・白色申告の両方に対応</li>
+                  <li>消費税10%・8%の自動分離 ＆ 翌年度への期首残高繰越</li>
+                  <li>Excel・CSV・印刷用帳簿・JSONバックアップ出力</li>
+                  <li>5色テーマ（クールグレー含む）・4言語（日/英/韓/中）対応</li>
+                </ul>
               </div>
-              <ul class="plan-list">
-                <li>日常のメモ文から複式簿記の仕訳をAIが自動提案</li>
-                <li>領収書写真・請求書PDF・Excel/CSV明細からAI自動抽出</li>
-                <li>レシート画像は端末内で自動圧縮して高速スキャン＆保管</li>
-                <li>毎日0時・毎月1日（日本時間）に無料枠が自動リセット</li>
-                <li>上限に達しても手入力の記帳はずっと無制限で使えます</li>
-              </ul>
+
+              <div class="plan-col">
+                <div class="plan-col-head">
+                  <span class="plan-col-title">AI自動仕訳・レシート読込</span>
+                  <span class="plan-limit-badge ai num">1日5回・月20回まで</span>
+                </div>
+                <ul class="plan-list">
+                  <li>日常のメモ文から勘定科目・借方・貸方をAIが自動提案</li>
+                  <li>領収書写真・請求書PDF・Excel/CSV明細から自動抽出</li>
+                  <li>レシート画像は端末内で自動圧縮して高速スキャン＆保管</li>
+                  <li>毎日0時・毎月1日（日本時間）に無料枠が自動リセット</li>
+                </ul>
+              </div>
             </div>
           </div>
         </div>
