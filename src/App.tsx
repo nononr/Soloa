@@ -1889,7 +1889,7 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
               className="flex items-center gap-2 min-w-0 min-h-[38px] text-left tap-scale cursor-pointer shrink-0"
               title={t.scrollTopTitle}
             >
-              <KakuteiLogo mode="horizontal" className="h-[26px] sm:h-[30px] w-auto" />
+              <KakuteiLogo mode="horizontal" />
               <div className="hidden lg:flex items-baseline gap-2 min-w-0">
                 <span className="text-[var(--app-border-strong)] text-xs select-none">｜</span>
                 <span className="text-xs font-medium text-[var(--app-text-secondary)] whitespace-nowrap">
