@@ -41,15 +41,15 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
         body: '不正アクセスやリバースエンジニアリング等を禁止します。機能改善のため予告なく仕様を変更する場合があります。',
       },
     ],
-    disclaimerBanner: '本アプリ「KAKUTEI」は国税庁・e-Tax 等の政府機関が提供する公式アプリではありません。確定申告の前に以下を必ずご確認ください。',
+    disclaimerBanner: '確定申告・税務申告を行う前に、以下の免責事項および注意書きを必ずお読みください。',
     disclaimerSections: [
       {
-        title: '1. 非公式アプリ（政府機関との無関係性）',
-        body: '本アプリは個人事業主・フリーランスの記帳作業を支援する民間アプリであり、国税庁・税務署・e-Tax とは一切の提携・承認関係がありません。',
+        title: '1. 申告内容および納税責任',
+        body: '本アプリで作成・集計された仕訳データ・決算書の正確性および法的責任は納税者ご本人（ユーザー）に帰属します。',
       },
       {
-        title: '2. 申告内容・納税責任および免責',
-        body: '本アプリで作成・集計された仕訳データ・決算書の正確性および法的責任は納税者ご本人（ユーザー）に帰属します。AI提案や出力データを用いた申告で不備や追徴課税等が生じた場合であっても、開発者は一切の法的責任を負いません。',
+        title: '2. 損害・追徴課税等に対する免責',
+        body: 'AI提案や出力データを用いた申告において不備や追徴課税等が生じた場合であっても、開発者および提供者は一切の法的責任を負わないものとします。',
       },
       {
         title: '3. 税務署・税理士への確認推奨',
@@ -59,16 +59,12 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
     privacyIntro: 'お客様の帳簿データおよびプライバシーの保護方針について説明します。',
     privacySections: [
       {
-        title: '1. データの端末内ローカル保存',
-        body: '入力された帳簿データや領収書・PDF書類は原則としてご利用の端末内（LocalStorage / IndexedDB）にのみ保存され、許可なく第三者サーバーへ自動収集・販売されることはありません。',
+        title: '1. データのローカル保存',
+        body: '入力された帳簿データや証憑書類は原則としてご利用の端末内（LocalStorage）に保存され、許可なく第三者サーバーへ永続保存・販売されることはありません。',
       },
       {
-        title: '2. AI 機能における外部送信（Google Gemini API）',
-        body: 'AI仕訳提案や書類読込を明示的に実行した場合に限り、入力テキストまたは選択ファイルが暗号化通信（HTTPS）経由で本アプリの API サーバーおよび Google LLC 提供の Gemini API へ一時送信され、仕訳候補の生成のみに使用されます。AI 機能を使わない場合、データは端末外へ送信されません。',
-      },
-      {
-        title: '3. データの削除方法',
-        body: '端末内のデータは、設定画面の「全取引を初期化」またはアプリのアンインストール／サイトデータ削除により完全に消去できます。',
+        title: '2. AIアシスタント機能におけるデータ扱い',
+        body: 'AI仕訳提案や書類解析で送信されるデータは、仕訳解析処理にのみ暗号化通信で使用されます。',
       },
     ],
   },
@@ -90,15 +86,15 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
         body: 'Unauthorized access or reverse engineering is prohibited. Features and specifications may be updated without prior notice.',
       },
     ],
-    disclaimerBanner: 'KAKUTEI is an independent private app and is NOT affiliated with or endorsed by Japan’s National Tax Agency (NTA) or e-Tax.',
+    disclaimerBanner: 'Please review the following tax disclaimer carefully before filing your tax return.',
     disclaimerSections: [
       {
-        title: '1. Non-Government Affiliation',
-        body: 'This application is an independent bookkeeping tool and is not an official app of the National Tax Agency (NTA), local tax offices, or e-Tax.',
+        title: '1. Filing Accuracy & Taxpayer Responsibility',
+        body: 'You are solely responsible for verifying the accuracy and legal compliance of all journal entries, reports, and filings generated with this app.',
       },
       {
-        title: '2. Filing Accuracy & Limitation of Liability',
-        body: 'You are solely responsible for verifying the accuracy and legal compliance of all journal entries, reports, and filings. The developers assume no liability for filing errors, penalties, or additional taxes resulting from AI suggestions or exported reports.',
+        title: '2. Limitation of Liability',
+        body: 'The developers assume no liability for filing errors, penalties, or additional taxes resulting from AI suggestions or exported reports.',
       },
       {
         title: '3. Professional Tax Advice Recommended',
@@ -109,15 +105,11 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
     privacySections: [
       {
         title: '1. Local-First Data Storage',
-        body: 'Your journal entries and stored documents remain on your device (LocalStorage / IndexedDB) and are never automatically collected or sold to third parties.',
+        body: 'Your journal entries and stored documents remain on your device (LocalStorage) and are never permanently stored on third-party servers or sold.',
       },
       {
-        title: '2. AI Processing via Google Gemini API',
-        body: 'Only when you explicitly invoke AI journal suggestion or document scanning are your submitted text or selected files transmitted over HTTPS to our API server and Google LLC’s Gemini API solely to generate draft entries. No ledger data leaves your device otherwise.',
-      },
-      {
-        title: '3. Data Deletion',
-        body: 'You can permanently erase all local data at any time via Settings > Reset All Transactions, or by uninstalling the app / clearing site data.',
+        title: '2. AI Assistant Processing',
+        body: 'Text or documents you explicitly submit to AI journal extraction are transmitted over encrypted connections solely to generate draft entries.',
       },
     ],
   },
@@ -139,15 +131,15 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
         body: '부정 접근 및 리버스 엔지니어링을 금지하며, 기능 개선을 위해 사전 예고 없이 사양이 변경될 수 있습니다.',
       },
     ],
-    disclaimerBanner: 'KAKUTEI는 독립적인 민간 앱이며 일본 국세청·e-Tax 등 정부 기관의 공식 앱이 아닙니다.',
+    disclaimerBanner: '확정신고 및 세무신고를 진행하기 전에 아래 면책조항과 주의사항을 반드시 확인해 주세요.',
     disclaimerSections: [
       {
-        title: '1. 비공식 앱 고지 (정부 기관 무관)',
-        body: '본 앱은 일본 국세청, 세무서, e-Tax와 제휴·승인 관계가 없는 독립적인 복식부기 보조 도구입니다.',
+        title: '1. 신고 내용 및 납세 책임',
+        body: '본 앱에서 작성·집계된 분개 데이터와 결산서의 정확성 및 법적 책임은 납세자 본인(사용자)에게 있습니다.',
       },
       {
-        title: '2. 신고 책임 및 손해 면책',
-        body: '본 앱에서 작성·집계된 분개 데이터와 결산서의 정확성 및 법적 책임은 납세자 본인에게 있으며, AI 제안이나 출력 데이터 사용으로 발생한 오류·추징세액 등에 대해 개발자는 책임을 지지 않습니다.',
+        title: '2. 손해 및 추징세액 면책',
+        body: 'AI 제안이나 출력 데이터를 사용한 신고에서 오류가 발생하더라도 개발자 및 제공자는 법적 책임을 지지 않습니다.',
       },
       {
         title: '3. 세무서 및 세무사 확인 권장',
@@ -158,15 +150,11 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
     privacySections: [
       {
         title: '1. 기기 내 로컬 저장',
-        body: '입력된 장부 데이터와 증빙 서류는 원칙적으로 사용 중인 기기(LocalStorage / IndexedDB)에만 저장되며, 동의 없이 제3자 서버로 자동 수집되거나 판매되지 않습니다.',
+        body: '입력된 장부 데이터와 증빙 서류는 원칙적으로 사용 중인 기기(LocalStorage)에 저장되며, 동의 없이 제3자 서버에 영구 저장되거나 판매되지 않습니다.',
       },
       {
-        title: '2. AI 기능 사용 시 외부 전송 (Google Gemini API)',
-        body: '사용자가 AI 분개 제안 또는 서류 분석을 직접 실행한 경우에 한해 입력 텍스트 또는 선택한 파일이 HTTPS 암호화 통신을 통해 당사 API 서버 및 Google LLC의 Gemini API로 일시 전송되어 분개 초안 생성에만 사용됩니다.',
-      },
-      {
-        title: '3. 데이터 삭제 방법',
-        body: '기기 내 데이터는 설정 > 전체 거래 초기화 또는 앱 삭제/브라우저 데이터 삭제로 언제든지 완전히 삭제할 수 있습니다.',
+        title: '2. AI 기능 사용 시 데이터 처리',
+        body: 'AI 분개 제안 및 서류 분석을 위해 전송되는 데이터는 암호화된 통신으로 분석 처리에만 사용됩니다.',
       },
     ],
   },
@@ -188,15 +176,15 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
         body: '禁止非法访问及逆向工程。为改进功能，应用规格可能会在不事先通知的情况下调整。',
       },
     ],
-    disclaimerBanner: 'KAKUTEI 为独立第三方应用，并非日本国税厅或 e-Tax 等政府机构的官方应用。',
+    disclaimerBanner: '在进行确定申告或税务申报前，请务必仔细阅读以下免责声明与注意事项。',
     disclaimerSections: [
       {
-        title: '1. 非官方应用声明',
-        body: '本应用与日本国税厅、税务署或 e-Tax 无任何官方合作或授权关系，仅作为个人复式记账辅助工具提供。',
+        title: '1. 申报内容与纳税责任',
+        body: '通过本应用创建与汇总的分录及财务报表的准确性与法律责任由纳税人本人（用户）承担。',
       },
       {
-        title: '2. 申报责任与免责声明',
-        body: '通过本应用创建与汇总的分录及财务报表的准确性与法律责任由纳税人本人承担。因使用 AI 建议或导出数据进行申报而产生的差错或补税等，开发者不承担法律责任。',
+        title: '2. 损害与补税免责',
+        body: '因使用 AI 建议或导出数据进行申报而产生的差错、追缴税款等，开发者与提供方不承担任何法律责任。',
       },
       {
         title: '3. 建议咨询税务署或税理士',
@@ -207,15 +195,11 @@ const LEGAL_COPY: Record<AppLanguage, LegalCopy> = {
     privacySections: [
       {
         title: '1. 本地优先存储',
-        body: '您输入的账簿数据与凭证资料原则上仅保存在本地设备（LocalStorage / IndexedDB）中，不会未经许可自动收集或出售给第三方。',
+        body: '您输入的账簿数据与凭证资料原则上保存在本地设备（LocalStorage）中，不会未经许可持久存储或出售给第三方服务器。',
       },
       {
-        title: '2. AI 功能数据传输（Google Gemini API）',
-        body: '仅在您主动触发 AI 分录建议或凭证解析时，所输入的文本或选定文件会通过 HTTPS 加密连接临时发送至本应用 API 服务器及 Google LLC 提供的 Gemini API，仅用于生成分录草稿。',
-      },
-      {
-        title: '3. 数据删除方式',
-        body: '您可随时通过“设置 → 初始化所有交易”或卸载应用/清除站点数据彻底删除本地保存的数据。',
+        title: '2. AI 助手数据处理',
+        body: '使用 AI 分录建议或凭证解析时发送的内容仅通过加密连接用于本次分录解析处理。',
       },
     ],
   },

@@ -51,8 +51,6 @@ import {
 } from './utils/bookkeeping';
 import { getAccountBadgeTheme, getEntryVisualKind } from './utils/accountStyle';
 import { initAudioUnlock, loadUserSettings, playFeedback, saveUserSettings } from './utils/soundEngine';
-import { apiUrl, aiRequestHeaders, fetchAiQuota, AiQuotaStatus } from './utils/api';
-import { loadStoredDocuments, saveStoredDocuments, prepareDocumentPayload } from './utils/documentStorage';
 import { SettingsSheet } from './components/SettingsSheet';
 import { TrashSheet, isTrashExpired } from './components/TrashSheet';
 import { ContactSheet } from './components/ContactSheet';
@@ -98,30 +96,28 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     return INITIAL_ENTRIES;
   });
 
-  const DEFAULT_SAMPLE_DOCS: StoredDocument[] = [
-    {
-      id: 'doc-sample-1',
-      fileName: '2026年01月_事務用品購入領収書.pdf',
-      fileType: 'pdf',
-      fileSizeText: '245 KB',
-      uploadedAt: '2026-01-15 14:30',
-      parsedEntriesCount: 1,
-      note: '文房具・事務用品（1,200円）',
-    },
-  ];
-
-  const [storedDocs, setStoredDocs] = useState<StoredDocument[]>(DEFAULT_SAMPLE_DOCS);
-  const docsHydratedRef = useRef(false);
-
-  const [sampleBannerDismissed, setSampleBannerDismissed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('kakutei_sample_banner_dismissed_v1') === '1';
-    } catch {
-      return false;
+  const [storedDocs, setStoredDocs] = useState<StoredDocument[]>(() => {
+    const saved = localStorage.getItem('aoiro_stored_documents');
+    if (saved) {
+      try {
+        const parsed: StoredDocument[] = JSON.parse(saved);
+        return parsed.filter((item) => !item.deletedAt || !isTrashExpired(item.deletedAt));
+      } catch (e) {
+        console.error('Failed to load stored documents', e);
+      }
     }
+    return [
+      {
+        id: 'doc-sample-1',
+        fileName: '2026年01月_事務用品購入領収書.pdf',
+        fileType: 'pdf',
+        fileSizeText: '245 KB',
+        uploadedAt: '2026-01-15 14:30',
+        parsedEntriesCount: 1,
+        note: '文房具・事務用品（1,200円）',
+      },
+    ];
   });
-
-  const [aiQuota, setAiQuota] = useState<AiQuotaStatus | null>(null);
 
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showTrashSheet, setShowTrashSheet] = useState(false);
@@ -346,33 +342,12 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
   }, [entries]);
 
   useEffect(() => {
-    let active = true;
-    loadStoredDocuments().then((loaded) => {
-      if (!active) return;
-      if (loaded) {
-        setStoredDocs(loaded.filter((item) => !item.deletedAt || !isTrashExpired(item.deletedAt)));
-      }
-      docsHydratedRef.current = true;
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!docsHydratedRef.current) return;
-    void saveStoredDocuments(storedDocs);
+    try {
+      localStorage.setItem('aoiro_stored_documents', JSON.stringify(storedDocs));
+    } catch (e) {
+      console.warn('Storage size limit exceeded for documents backup', e);
+    }
   }, [storedDocs]);
-
-  useEffect(() => {
-    let active = true;
-    fetchAiQuota().then((q) => {
-      if (active && q) setAiQuota(q);
-    });
-    return () => {
-      active = false;
-    };
-  }, [quickSheetOpen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -795,9 +770,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           );
         }
 
-        const res = await fetch(apiUrl('/api/parse-file-journal'), {
+        const res = await fetch('/api/parse-file-journal', {
           method: 'POST',
-          headers: aiRequestHeaders(),
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             textData: extractedText,
             fileName,
@@ -806,7 +781,6 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           }),
         });
         const data = await res.json();
-        if (data?.quota) setAiQuota(data.quota);
         if (!res.ok || !data.success) {
           throw new Error(
             data.error ||
@@ -852,71 +826,90 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
         setShowFileModal(true);
         showToast(extractedToast(fileName, mapped.length), 'info');
       } else {
-        const prepared = await prepareDocumentPayload(file, lowerName);
-        const storedSizeText =
-          prepared.sizeBytes < 1024 * 1024
-            ? `${Math.max(1, Math.round(prepared.sizeBytes / 1024))} KB`
-            : `${(prepared.sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          try {
+            const resultStr = reader.result as string;
+            const base64Data = resultStr.split(',')[1];
+            const mimeType = file.type || (lowerName.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
 
-        const res = await fetch(apiUrl('/api/parse-file-journal'), {
-          method: 'POST',
-          headers: aiRequestHeaders(),
-          body: JSON.stringify({
-            fileData: prepared.base64,
-            mimeType: prepared.mimeType,
-            fileName,
-            currentDate: new Date().toISOString().split('T')[0],
-            language: userSettings.language,
-          }),
-        });
-        const data = await res.json();
-        if (data?.quota) setAiQuota(data.quota);
-        if (!res.ok || !data.success) {
-          throw new Error(
-            data.error ||
-              (lang === 'en'
-                ? 'Failed to analyze document.'
-                : lang === 'ko'
-                  ? '서류 분석에 실패했습니다.'
-                  : lang === 'zh'
-                    ? '凭证解析失败。'
-                    : '書類の解析に失敗しました。')
-          );
-        }
+            const res = await fetch('/api/parse-file-journal', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fileData: base64Data,
+                mimeType,
+                fileName,
+                currentDate: new Date().toISOString().split('T')[0],
+                language: userSettings.language,
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+              throw new Error(
+                data.error ||
+                  (lang === 'en'
+                    ? 'Failed to analyze document.'
+                    : lang === 'ko'
+                      ? '서류 분석에 실패했습니다.'
+                      : lang === 'zh'
+                        ? '凭证解析失败。'
+                        : '書類の解析に失敗しました。')
+              );
+            }
 
-        const mapped: ParsedFileEntryDraft[] = data.entries.map((item: any) => ({
-          selected: true,
-          date: item.date,
-          debitAccount: item.debitAccount,
-          debitAmount: item.amount,
-          creditAccount: item.creditAccount,
-          creditAmount: item.amount,
-          description: item.description,
-          explanation: item.explanation,
-        }));
+            const mapped: ParsedFileEntryDraft[] = data.entries.map((item: any) => ({
+              selected: true,
+              date: item.date,
+              debitAccount: item.debitAccount,
+              debitAmount: item.amount,
+              creditAccount: item.creditAccount,
+              creditAmount: item.amount,
+              description: item.description,
+              explanation: item.explanation,
+            }));
 
-        const isPdf = lowerName.endsWith('.pdf');
-        setStoredDocs((prev) => [
-          {
-            id: `doc-${Date.now()}`,
-            fileName,
-            fileType: isPdf ? 'pdf' : 'image',
-            fileSizeText: storedSizeText,
-            uploadedAt: nowStr,
-            fileData: prepared.sizeBytes < 10 * 1024 * 1024 ? prepared.dataUrl : undefined,
-            parsedEntriesCount: mapped.length,
-            note:
-              lang === 'ja'
-                ? `${isPdf ? 'PDF書類' : '領収書画像'}（AI抽出 ${mapped.length}件${prepared.wasCompressed ? '・最適化済' : ''}）`
-                : `${isPdf ? 'PDF' : 'Image'} (AI ${mapped.length})`,
-          },
-          ...prev,
-        ]);
+            const isPdf = lowerName.endsWith('.pdf');
+            setStoredDocs((prev) => [
+              {
+                id: `doc-${Date.now()}`,
+                fileName,
+                fileType: isPdf ? 'pdf' : 'image',
+                fileSizeText,
+                uploadedAt: nowStr,
+                fileData: file.size < 5 * 1024 * 1024 ? resultStr : undefined,
+                parsedEntriesCount: mapped.length,
+                note:
+                  lang === 'ja'
+                    ? `${isPdf ? 'PDF書類' : '領収書画像'}（AI抽出 ${mapped.length}件）`
+                    : `${isPdf ? 'PDF' : 'Image'} (AI ${mapped.length})`,
+              },
+              ...prev,
+            ]);
 
-        setParsedFileEntries(mapped);
-        setQuickSheetOpen(false);
-        setShowFileModal(true);
-        showToast(extractedToast(fileName, mapped.length), 'info');
+            setParsedFileEntries(mapped);
+            setQuickSheetOpen(false);
+            setShowFileModal(true);
+            showToast(extractedToast(fileName, mapped.length), 'info');
+          } catch (err: unknown) {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : lang === 'ja'
+                  ? 'ファイルの解析に失敗しました。'
+                  : 'File analysis failed.';
+            setFileParseError(msg);
+            showToast(msg, 'error');
+          } finally {
+            setIsFileLoading(false);
+          }
+        };
+        reader.onerror = () => {
+          setFileParseError(lang === 'ja' ? 'ファイルの読み込みに失敗しました。' : 'Failed to read file.');
+          setIsFileLoading(false);
+        };
+        reader.readAsDataURL(file);
+        return;
       }
     } catch (err: unknown) {
       const msg =
@@ -1016,79 +1009,9 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
     }
   };
 
-  const exportStandalonePrintableHtml = async () => {
-    const reportEl = document.getElementById('printable-ledger-report');
-    if (!reportEl) {
-      showToast(lang === 'ja' ? '印刷用データの生成に失敗しました。' : 'Failed to prepare printable report.', 'error');
-      return;
-    }
-    const htmlContent = `<!doctype html>
-<html lang="${lang}">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>KAKUTEI 確定申告帳簿 (${selectedFiscalYear})</title>
-<style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Noto Sans JP", sans-serif; color: #0f172a; background: #fff; margin: 24px; line-height: 1.5; }
-  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 12px; }
-  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-  th { background: #f8fafc; }
-  .text-right { text-align: right; }
-  .font-bold, .font-black { font-weight: 700; }
-  .text-center { text-align: center; }
-  .grid { display: grid; gap: 12px; }
-  .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  @media print { body { margin: 0; } }
-</style>
-</head>
-<body>${reportEl.innerHTML}</body>
-</html>`;
-    const fileName = `KAKUTEI_帳簿レポート_${selectedFiscalYear}.html`;
-    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-    const navAny = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-
-    try {
-      const file = new File([blob], fileName, { type: 'text/html' });
-      if (typeof navAny.share === 'function' && (!navAny.canShare || navAny.canShare({ files: [file] }))) {
-        await navAny.share({ title: `KAKUTEI (${selectedFiscalYear})`, files: [file] });
-        return;
-      }
-    } catch {
-      // Fall through to standard file download if share sheet is cancelled or unsupported
-    }
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', fileName);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast(
-      lang === 'ja'
-        ? '印刷・PDF保存用のHTML帳簿を保存しました。ブラウザで開いてPDF出力できます。'
-        : 'Saved printable HTML report. Open it in a browser to print or save as PDF.',
-      'success'
-    );
-  };
-
   const handlePrintPdf = () => {
-    const winAny = window as Window & { Capacitor?: { isNativePlatform?: () => boolean } };
-    const isAndroidWebView =
-      Boolean(winAny.Capacitor?.isNativePlatform?.()) || /; wv\)/i.test(navigator.userAgent);
-    if (isAndroidWebView || typeof window.print !== 'function') {
-      void exportStandalonePrintableHtml();
-      return;
-    }
     showToast(t.toastPrintOpening, 'info');
-    setTimeout(() => {
-      try {
-        window.print();
-      } catch {
-        void exportStandalonePrintableHtml();
-      }
-    }, 400);
+    setTimeout(() => window.print(), 400);
   };
 
   const triggerJsonBackup = () => {
@@ -2180,80 +2103,6 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
                 transition={{ duration: 0.2 }}
                 className="flex flex-col gap-3 sm:gap-4"
               >
-                {/* Sample Data Indicator Banner (shown until dismissed or sample entries cleared) */}
-                {!sampleBannerDismissed && activeEntries.some((e) => e.id.startsWith('init-')) && (
-                  <div className="app-card rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border border-[var(--app-border-strong)]">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <Sparkles className="w-4 h-4 text-[var(--app-accent)] shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[var(--app-text)]">
-                          {lang === 'en'
-                            ? 'Showing sample bookkeeping data'
-                            : lang === 'ko'
-                              ? '샘플 장부 데이터를 표시 중입니다'
-                              : lang === 'zh'
-                                ? '当前正在显示示例记账数据'
-                                : 'サンプルデータを表示中です'}
-                        </p>
-                        <p className="text-[11px] text-[var(--app-text-muted)] leading-snug">
-                          {lang === 'en'
-                            ? 'Try out the ledger or clear the samples anytime to start your own books.'
-                            : lang === 'ko'
-                              ? '기능을 체험해 보거나, 원할 때 샘플을 비우고 내 장부를 시작할 수 있습니다.'
-                              : lang === 'zh'
-                                ? '您可以先试用各项功能，或随时清空示例从空白账簿开始。'
-                                : '動作を試したあと、いつでも白紙の帳簿から自分の記帳を始められます。'}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleClearAllEntries();
-                          setStoredDocs((prev) => prev.filter((d) => d.id !== 'doc-sample-1'));
-                          setSampleBannerDismissed(true);
-                          try {
-                            localStorage.setItem('kakutei_sample_banner_dismissed_v1', '1');
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        className="h-[32px] px-3 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-text)] font-bold text-[11px] whitespace-nowrap tap-scale cursor-pointer"
-                      >
-                        {lang === 'en'
-                          ? 'Start Blank'
-                          : lang === 'ko'
-                            ? '빈 장부로 시작'
-                            : lang === 'zh'
-                              ? '从空白开始'
-                              : '白紙から始める'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playFeedback('tap');
-                          setSampleBannerDismissed(true);
-                          try {
-                            localStorage.setItem('kakutei_sample_banner_dismissed_v1', '1');
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        className="h-[32px] px-2.5 rounded-lg border border-[var(--app-border-strong)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] font-semibold text-[11px] whitespace-nowrap tap-scale cursor-pointer"
-                      >
-                        {lang === 'en'
-                          ? 'Keep Trying'
-                          : lang === 'ko'
-                            ? '계속 체험'
-                            : lang === 'zh'
-                              ? '继续试用'
-                              : 'このまま試す'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {/* Toggleable Income & Expense Cashflow Chart */}
                 <AnimatePresence initial={false}>
                   {userSettings.showIncomeChart && (
@@ -3713,8 +3562,6 @@ function AppContent({ userSettings, setUserSettings }: AppContentProps) {
           isFileLoading={isFileLoading}
           parsedFileName={parsedFileName}
           fileParseError={fileParseError}
-          aiQuota={aiQuota}
-          onQuotaUpdate={setAiQuota}
           onNotify={showToast}
         />
 
